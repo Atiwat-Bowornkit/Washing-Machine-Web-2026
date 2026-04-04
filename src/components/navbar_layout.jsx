@@ -1,0 +1,48 @@
+import Link from 'next/link';
+import styles from './styles/Navbar.css';
+
+export default function NavbarLayout({ children }) {
+  return (
+    <div className="layoutContainer">
+      
+      {/* แถบเมนูด้านซ้าย (Sidebar) */}
+      <aside className="sidebar">
+        <div className="logoArea">
+          <span className="logoText">LOGO</span>
+        </div>
+        
+        {/* ใช้ Link แทน a href */}
+        <ul className="navLinks">
+          <li><Link href="/dashboard">Dashboard</Link></li>
+          <li><Link href="/history">History Usage</Link></li>
+          <li><Link href="/Report_">Report</Link></li>
+          <li><Link href="/washer-info">Washer Info</Link></li>
+          <li><Link href="/profile">Profile</Link></li>
+        </ul>
+        
+        <div className="logoutContainer">
+          <button className="logoutBtn">Log out</button>
+        </div>
+      </aside>
+
+      {/* พื้นที่เนื้อหาหลักด้านขวา */}
+      <div className="mainWrapper">
+        
+        {/* แถบเมนูด้านบน (Top Navbar) */}
+        <header className="topNavbar">
+          <div className="navIcons">
+            {/* หมายเหตุ: ใน Next.js นิยมใช้ library อย่าง 'react-icons' มากกว่าการดึง CDN นอกมาตรงๆ แต่ถ้าคุณใส่ CDN FontAwesome ไว้ที่ไฟล์หลักแล้ว ก็ใช้แบบนี้ได้เลยครับ */}
+            <i className="fa-solid fa-bell"></i>
+            <i className="fa-solid fa-circle-user"></i>
+          </div>
+        </header>
+
+        {/* พื้นที่สำหรับแสดงเนื้อหาของแต่ละหน้า (แทนที่สีเทา) */}
+        <main className="contentArea">
+          {children}
+        </main>
+
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,156 @@
+.isr-container {
+  color:black;
+  display:flex;
+  justify-content: space-around;
+}
+
+.top-box{
+    border-radius: 25px;
+    padding: 20px;
+    width: 30%;
+    height: 200px;
+    background-color: white;
+}
+
+.chart-container {
+    margin-top:30px;
+    border:3px solid rgb(0, 27, 181);
+    border-radius: 20px;
+    background-color: rgb(23, 23, 23);
+    height:500px;
+    width: 65%;
+}
+
+.list-container{
+    display:flex;
+    justify-content: space-around;
+    margin-top:20px;
+    
+}
+
+.list-container button{
+    border:3px solid rgb(10, 65, 0);
+    border-radius: 20px;
+    height:40px;
+    width:100px;
+    display:flex;
+    justify-content: center;
+    align-items: center;
+    background-color:green;
+}
+
+.list-container button:hover{
+    border:3px solid red;
+    
+    border-radius: 20px;
+    height:40px;
+    width:100px;
+    display:flex;
+    justify-content: center;
+    align-items: center;
+    cursor: pointer;
+}
+
+/*---------------------------------------------------------------------------------------------*/
+
+/* พื้นหลังของกล่องกราฟ */
+.chart-card {
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+  max-width: 700px; /* ปรับขนาดความกว้างตามเลย์เอาต์ของคุณ */
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  max-height: 350px;
+  margin: auto;
+  margin-top: 50px;
+}
+
+/* หัวข้อกราฟ */
+.chart-title {
+  font-size: 16px;
+  font-weight: bold;
+  color: #334155;
+  margin-bottom: 24px;
+}
+
+/* พื้นที่แสดงกราฟแท่ง */
+.chart-area {
+  height: 200px; /* ความสูงของกราฟ */
+  display: flex;
+  align-items: flex-end; /* ดันแท่งกราฟให้ติดขอบล่าง */
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid #e2e8f0; /* เส้นฐานแกน X */
+}
+
+/* โครงสร้างของแต่ละวัน */
+.bar-wrapper {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  justify-content: flex-end; /* ให้แท่งกราฟงอกขึ้นจากด้านล่าง */
+}
+
+/* ตัวแท่งกราฟ */
+.bar {
+  width: 100%;
+  max-width: 40px; /* ไม่ให้แท่งกราฟอ้วนเกินไปในหน้าจอใหญ่ */
+  background-color: #3b82f6; /* สีฟ้า */
+  border-radius: 4px 4px 0 0; /* มนแค่ขอบบน */
+  transition: background-color 0.2s ease;
+  position: relative;
+  cursor: pointer;
+}
+
+.bar:hover {
+  background-color: #2563eb; /* สีฟ้าเข้มขึ้นเมื่อเอาเมาส์ชี้ */
+}
+
+/* ลูกเล่น Tooltip แสดงตัวเลขเมื่อเอาเมาส์ชี้ (ใช้ CSS ล้วน) */
+.bar::after {
+  content: attr(data-value); /* ดึงค่ามาจาก data-value ใน HTML */
+  position: absolute;
+  top: -30px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #1e293b;
+  color: #ffffff;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.2s ease, top 0.2s ease;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.bar:hover::after {
+  opacity: 1;
+  top: -35px; /* ลอยขึ้นนิดหน่อยให้ดูมีมิติ */
+}
+
+/* ข้อความวันด้านล่างแกน X */
+.label {
+  margin-top: 12px;
+  font-size: 14px;
+  color: #64748b;
+  font-weight: 500;
+}
+/*----------------------------------------------------------------------------------------------*/
+
+.washer-list-container{
+    border:3px solid rgb(174, 0, 255);
+    width: 32%;
+    margin:30px 0 0 30px;
+    border-radius: 20px;
+    background-color: white;
+}
+
+.head-all-washer{
+    color:black;
+    margin: 1rem;
+}
