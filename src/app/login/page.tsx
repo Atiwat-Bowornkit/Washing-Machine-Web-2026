@@ -29,7 +29,7 @@ export default function LoginPage() {
 
         if ( firebaseError.code === 'auth/user-not-found' || 
              firebaseError.code === 'auth/wrong-password' || 
-             firebaseError.code === 'auth/invalid-credentail') {
+             firebaseError.code === 'auth/invalid-credential') {
           setError('อีเมลหรือรหัสผ่านไม่ถูกต้อง');
         } else { 
           setError('เกิดข้อผิดพลาด กรุณาลองอีกครั้ง');
