@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { loginUser } from '@/services/auth';
-import '@/components/styles/login.css'
+import { loginUser } from "@/services/auth";
+import "@/components/styles/login.css";
 
 export default function LoginPage() {
 

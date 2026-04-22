@@ -21,7 +21,6 @@
 
 .login-head {
   font-size: 28px;
-  font-weight: bold;
   text-align: center;
   margin-bottom: 32px;
 }
@@ -60,7 +59,6 @@
 
 .forget-password {
   text-align: right;
-  font-size: 14px;
   margin-top: -8px;
 }
 
@@ -98,7 +96,6 @@
 
 .register-link {
   text-align: center;
-  font-size: 14px;
   color: #6b7280;
   margin-top: 24px;
 }
