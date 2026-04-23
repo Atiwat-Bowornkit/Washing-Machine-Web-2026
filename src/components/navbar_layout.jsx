@@ -1,8 +1,24 @@
+'use client';
+
 import Link from 'next/link';
 import styles from './styles/Navbar.css';
+import { logoutUser } from '@/services/auth';
+import { useRouter } from "next/navigation";
 
 export default function NavbarLayout({ children }) {
+  const router = useRouter();
+
+  const handlelogout = async () => {
+    try {
+      await logoutUser();
+      router.push('/login');
+    } catch (error) {
+      alert("ออกระบบไม่สำเร็จ");
+    }
+  };
+
   return (
+    
     <div className="layoutContainer">
       
       {/* แถบเมนูด้านซ้าย (Sidebar) */}
@@ -21,7 +37,7 @@ export default function NavbarLayout({ children }) {
         </ul>
         
         <div className="logoutContainer">
-          <button className="logoutBtn">Log out</button>
+          <button className="logoutBtn" onClick={handlelogout}>Log out</button>
         </div>
       </aside>
 

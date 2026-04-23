@@ -1,3 +1,5 @@
+'use client';
+
 import AdminLayout from '@/components/navbar_layout'; // เช็ก path ของคุณให้ถูกต้อง
 import '@/components/styles/dashboard.css';
 
