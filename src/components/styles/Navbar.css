@@ -54,19 +54,14 @@
 }
 
 .logoutBtn {
-    background-color: #cc0000;
-    color: white;
-    border: none;
-    padding: 8px 20px;
-    border-radius: 4px;
-    cursor: pointer;
-    font-size: 14px;
-    width: 100%;
-    transition: background-color 0.2s ease;
+    width:40px;
+    margin-left:80px;
 }
 
 .logoutBtn:hover {
-    background-color: #a30000;
+    background-color: transparent;
+    border: none;
+    cursor: pointer;
 }
 
 /* --- ส่วนเนื้อหาด้านขวา --- */
@@ -102,3 +97,4 @@
     padding: 20px; /* เพิ่ม Padding เผื่อใส่เนื้อหาด้านใน */
     overflow-y: auto; /* ให้เลื่อนสกอร์บาร์ได้ถ้าเนื้อหายาว */
 }
+
