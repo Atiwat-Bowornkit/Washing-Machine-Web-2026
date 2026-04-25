@@ -7,7 +7,6 @@ import { loginUser, loginWithGoogle } from "@/services/auth";
 import "@/components/styles/login.css";
 
 export default function LoginPage() {
-
   const router = useRouter();
   const [ email, setEmail ] = useState('');
   const [ password, setPassword ] = useState('');
@@ -44,8 +43,7 @@ export default function LoginPage() {
     try {
       await loginWithGoogle();
       router.push('/dashboard');
-    } catch (error) {
-      console.log("xxx",error)
+    } catch {
       alert('ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาลองใหม่');
     }
   };
@@ -79,8 +77,8 @@ export default function LoginPage() {
             onChange={(e) => setPassword(e.target.value)}
           />
   
-          <div className="forget-password">
-            <Link href="/forget-password" >ลืมรหัสผ่าน?</Link>
+          <div className="reset-password">
+            <Link href="/reset-password" >ลืมรหัสผ่าน?</Link>
           </div>
   
           <button type="submit"  disabled={loading} className="login-button">
