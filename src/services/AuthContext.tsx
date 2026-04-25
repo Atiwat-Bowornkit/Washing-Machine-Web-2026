@@ -22,11 +22,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      setLoading(true);
       if (firebaseUser) {
         setUser(firebaseUser);
         
-        // ค้นหา Owner ID จาก Collection OWNER โดยใช้ email
         try {
           const { db } = await import('../../lib/firebase');
           const { collection, query, where, getDocs } = await import('firebase/firestore');
@@ -37,17 +35,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           if (!querySnapshot.empty) {
             const doc = querySnapshot.docs[0];
             setOwnerData({ id: doc.id, ...doc.data() });
-            
-            if (pathname === '/login') {
-              router.push('/dashboard');
-            }
           } else {
-            // ถ้า login ผ่านแต่ไม่มีในรายชื่อ Owner
             console.error("No owner found for this email");
             setOwnerData(null);
-            if (pathname !== '/login') {
-              router.push('/login');
-            }
           }
         } catch (error) {
           console.error("Error fetching owner data:", error);
@@ -56,19 +46,26 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       } else {
         setUser(null);
         setOwnerData(null);
-        if (pathname !== '/login') {
-          router.push('/login');
-        }
       }
       setLoading(false);
     });
 
     return () => unsubscribe();
-  }, [pathname, router]);
+  }, []);
+
+  useEffect(() => {
+    if (loading) return;
+
+    if (!user && pathname !== '/login') {
+      router.push('/login');
+    } else if (user && ownerData && pathname === '/login') {
+      router.push('/dashboard');
+    }
+  }, [user, ownerData, loading, pathname, router]);
 
   return (
     <AuthContext.Provider value={{ user, ownerData, loading }}>
-      {!loading && children}
+      {children}
     </AuthContext.Provider>
   );
 };
