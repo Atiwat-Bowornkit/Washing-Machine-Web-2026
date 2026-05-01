@@ -1,334 +1,242 @@
-.isr-container {
-  color:black;
-  display:flex;
-  justify-content: space-around;
+/* Variables for modern design */
+:root {
+  --primary: #3b82f6;
+  --primary-hover: #2563eb;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  --info: #06b6d4;
+  --bg-main: #f8fafc;
+  --card-bg: #ffffff;
+  --text-main: #1e293b;
+  --text-muted: #64748b;
+  --border: #e2e8f0;
+  --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
 }
 
-.top-box{
-  border-radius: 7px;
-  padding: 20px;
-  width: 30%;
-  height: 200px;
-  background-color: white;
-}
-
-.chart-container {
-  margin-top:30px;
-  border:3px solid rgb(0, 27, 181);
-  border-radius: 7px;
-  background-color: rgb(23, 23, 23);
-  height:500px;
-  width: 65%;
-}
-
-.list-container{
-  display:flex;
-  justify-content: space-around;
-  margin-top:20px;
-  
-}
-
-.list-container button{
-  border:3px solid rgb(10, 65, 0);
-  border-radius: 20px;
-  height:40px;
-  width:100px;
-  display:flex;
-  justify-content: center;
-  align-items: center;
-  background-color:green;
-}
-
-.list-container button:hover{
-  border:3px solid red;
-  border-radius: 20px;
-  height:40px;
-  width:100px;
-  display:flex;
-  justify-content: center;
-  align-items: center;
-  cursor: pointer;
-}
-
-/*---------------------------------------------------------------------------------------------*/
-/* ปรับ Container หลักของกราฟให้ดูคลีน และสว่างขึ้น */
-.chart-container {
-  margin-top: 30px;
-  background-color: #ffffff; /* เปลี่ยนจากสีดำเป็นขาว */
-  border-radius: 12px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05); /* ใช้เงาแทนเส้นขอบทึบ */
-  border: 1px solid #f1f5f9; /* เส้นขอบบางๆ ให้ดูมีกรอบ */
-  height: 500px;
-  width: 65%;
+.dashboard-wrapper {
   padding: 24px;
+  background-color: var(--bg-main);
+  min-height: 100%;
+}
+
+/* Stats Section */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  margin-bottom: 32px;
+}
+
+.stat-card {
+  background-color: var(--card-bg);
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  border: 1px solid var(--border);
 }
 
-/* ปรับกลุ่มปุ่มกดให้อยู่ชิดขวา หรือจัดเรียงให้ดูดีขึ้น */
-.list-container {
+.stat-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-lg);
+}
+
+.stat-header {
   display: flex;
-  justify-content: flex-end; /* ดันปุ่มไปด้านขวา */
-  gap: 12px; /* ระยะห่างระหว่างปุ่ม */
-  margin-bottom: 20px;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
 }
 
-.list-container button {
-  background-color: #f8fafc;
-  color: #475569;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px; /* ปรับความมนให้ดูทันสมัย */
-  height: 38px;
-  padding: 0 20px;
-  font-size: 14px;
-  font-weight: 500;
-  transition: all 0.2s ease;
-  cursor: pointer;
+.stat-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
-.list-container button:hover {
-  background-color: #f1f5f9;
-  border-color: #cbd5e1;
-}
-
-/* คลาสสำหรับปุ่มที่ถูกเลือก (Active) */
-.list-container button.active {
-  background-color: #0b458c; /* ดึงสีมาจาก Sidebar ให้คุมโทน */
-  color: #ffffff;
-  border-color: #0b458c;
-  box-shadow: 0 2px 8px rgba(11, 69, 140, 0.3);
-}
-
-/*---------------------------------------------------------------------------------------------*/
-
-/* ปรับ Chart Card ให้กลืนไปกับ Container หลัก */
-.chart-card {
-  background: transparent;
-  border-radius: 0;
-  padding: 0;
-  box-shadow: none; /* เอาเงาซ้อนออก */
-  width: 100%;
-  max-width: 100%;
-  flex-grow: 1; /* ดันพื้นที่ให้เต็ม */
+.stat-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+}
+
+.icon-revenue { background-color: #e0f2fe; color: #0ea5e9; }
+.icon-status { background-color: #dcfce7; color: #22c55e; }
+.icon-reports { background-color: #fee2e2; color: #ef4444; }
+
+.stat-value {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--text-main);
   margin: 0;
 }
 
-/* หัวข้อกราฟ */
-.chart-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: #1e293b;
-  margin-bottom: 30px;
-}
-
-/* พื้นที่แสดงกราฟแท่ง */
-.chart-area {
-  flex-grow: 1; /* ยืดกราฟให้เต็มความสูงที่เหลือ */
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-around; /* กระจายช่องว่างให้สวยงาม */
-  padding-bottom: 12px;
-  border-bottom: 2px solid #e2e8f0;
-}
-
-.bar-wrapper {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  height: 100%;
-  justify-content: flex-end;
-}
-
-/* ตัวแท่งกราฟ */
-.bar {
-  width: 100%;
-  max-width: 45px; 
-  background: linear-gradient(180deg, #3b82f6 0%, #60a5fa 100%); /* ไล่สีให้มีมิติ */
-  border-radius: 6px 6px 0 0; /* มนขอบบนให้สมูทขึ้น */
-  transition: background 0.3s ease, transform 0.2s ease;
-  position: relative;
-  cursor: pointer;
-}
-
-.bar:hover {
-  background: linear-gradient(180deg, #2563eb 0%, #3b82f6 100%);
-  transform: scaleY(1.02); /* ขยับเด้งขึ้นนิดๆ เมื่อเอาเมาส์ชี้ */
-  transform-origin: bottom;
-}
-
-/* Tooltip */
-.bar::after {
-  content: attr(data-value);
-  position: absolute;
-  top: -35px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: #1e293b;
-  color: #ffffff;
-  padding: 6px 10px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  opacity: 0;
-  transition: all 0.2s ease;
-  pointer-events: none;
-  white-space: nowrap;
-  box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-}
-
-.bar:hover::after {
-  opacity: 1;
-  top: -45px; /* ลอยขึ้นพร้อมเฟดอิน */
-}
-
-/* ข้อความวันด้านล่างแกน X */
-.label {
-  margin-top: 16px;
+.stat-footer {
+  margin-top: 12px;
   font-size: 14px;
-  color: #64748b;
-  font-weight: 500;
+  color: var(--text-muted);
 }
 
-.washer-list-container{
-  border:3px solid rgb(88, 88, 88);
-  width: 32%;
-  margin:30px 0 0 30px;
-  border-radius: 7px;
-  background-color: white;
+/* Content Grid */
+.content-grid {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 24px;
+  align-items: start;
 }
 
-.head-all-washer{
-  color:black;
-  margin: 1rem;
-}
-
-.left-box {
-    background-color: #7eb8ff;
-    color: rgb(0, 0, 0);
-    padding: 20px;
-    border-radius: 8px;
-}
-
-.mid-box {
-    background-color: #76ffa4;
-    color: rgb(0, 0, 0);
-    padding: 20px;
-    border-radius: 8px;
-}
-
-.right-box {
-    background-color: #ff8585;
-    color: rgb(0, 0, 0);
-    padding: 20px;
-    border-radius: 8px;
-}
-
-.left-box h1{
-    font-size: 25px;
-    font-weight: bold;
-}
-
-.left-box p{
-    font-size: 40px;
-    font-weight: bold;
-    display:flex;
-    justify-content: center;
-    margin: 30px;
-}
-
-.mid-box h1{
-    font-size: 25px;
-    font-weight: bold;
-}
-
-.mid-box p{
-    font-size: 40px;
-    font-weight: bold;
-    display:flex;
-    justify-content: center;
-    margin: 30px;
-}
-
-.right-box h1{
-    font-size: 25px;
-    font-weight: bold;
-}
-
-.right-box p{
-    font-size: 40px;
-    font-weight: bold;
-    display:flex;
-    justify-content: center;
-    margin: 30px;
-}
-
-.sws_container{
-  margin-top: 30px;
-  margin-left: 20px;
-  height: 500px;
-  width: 450px;
-  border-radius: 13px;
-  background-color: white;
+/* Chart Card */
+.chart-card-new {
+  background-color: var(--card-bg);
+  border-radius: 16px;
   padding: 24px;
+  box-shadow: var(--shadow);
+  border: 1px solid var(--border);
+  height: 520px;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
-  border: 1px solid #f1f5f9;
 }
 
-.sws-title {
-  color: #1e293b;
-  font-size: 18px;
-  font-weight: 700;
+.chart-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   margin-bottom: 24px;
 }
 
-.sws-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr); /* 4 คอลัมน์ตามรูป */
-  gap: 20px;
-  overflow-y: auto;
-  padding-right: 5px;
+.chart-tabs {
+  display: flex;
+  background-color: #f1f5f9;
+  padding: 4px;
+  border-radius: 10px;
 }
 
-.sws-item {
+.tab-btn {
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.tab-btn.active {
+  background-color: white;
+  color: var(--primary);
+  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+}
+
+/* Washer Status Card */
+.washers-card {
+  background-color: var(--card-bg);
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: var(--shadow);
+  border: 1px solid var(--border);
+  height: 520px;
+  display: flex;
+  flex-direction: column;
+}
+
+.washers-header {
+  margin-bottom: 24px;
+}
+
+.washers-header h2 {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-main);
+  margin: 0;
+}
+
+.washers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+  gap: 16px;
+  overflow-y: auto;
+  padding-right: 8px;
+  flex-grow: 1;
+}
+
+/* Scrollbar styling */
+.washers-grid::-webkit-scrollbar {
+  width: 6px;
+}
+.washers-grid::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 10px;
+}
+.washers-grid::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 10px;
+}
+
+.washer-item-new {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background-color: #f8fafc;
+  transition: all 0.2s;
+  border: 1px solid transparent;
 }
 
-.sws-box {
-  width: 70px;
-  height: 70px;
-  border-radius: 15px;
-  border: 4px solid #000000; /* ขอบหนาสีดำตามรูป */
-  transition: transform 0.2s ease;
+.washer-item-new:hover {
+  background-color: #f1f5f9;
+  transform: translateY(-2px);
+  border-color: var(--border);
 }
 
-.sws-box:hover {
-  transform: scale(1.05);
+.status-indicator {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  margin-bottom: 4px;
 }
 
-/* สีสถานะ */
-.sws-box.ready {
-  background-color: #28a745; /* สีเขียว */
+.indicator-ready { background-color: var(--success); box-shadow: 0 0 8px rgba(16, 185, 129, 0.4); }
+.indicator-busy { background-color: var(--warning); box-shadow: 0 0 8px rgba(245, 158, 11, 0.4); }
+.indicator-maintenance { background-color: var(--danger); box-shadow: 0 0 8px rgba(239, 68, 68, 0.4); }
+
+.washer-icon-wrapper {
+  position: relative;
+  font-size: 28px;
+  color: #475569;
 }
 
-.sws-box.busy {
-  background-color: #dc3545; /* สีแดง */
-}
-
-.sws-box.maintenance {
-  background-color: #000000; /* สีดำ */
-}
-
-.sws-label {
-  color: #000000;
-  font-size: 14px;
+.washer-label-new {
+  font-size: 12px;
   font-weight: 600;
-  white-space: nowrap;
+  color: var(--text-main);
+  text-align: center;
+}
+
+/* End of Styles */
+@media (max-width: 1024px) {
+  .content-grid {
+    grid-template-columns: 1fr;
+  }
+  .stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .stats-grid {
+    grid-template-columns: 1fr;
+  }
 }

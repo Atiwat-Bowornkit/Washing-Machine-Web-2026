@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import NavbarLayoutWrapper from "@/components/navbar_layout_wrapper"; // เปลี่ยนไปใช้ Wrapper เพื่อแยก Client logic
+import NavbarLayoutWrapper from "@/components/navbar_layout_wrapper"; 
 import { AuthProvider } from "@/services/AuthContext";
 
 const geistSans = Geist({
@@ -30,6 +30,12 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
+      <head>
+        <link 
+          rel="stylesheet" 
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" 
+        />
+      </head>
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
         <AuthProvider>
           <NavbarLayoutWrapper>

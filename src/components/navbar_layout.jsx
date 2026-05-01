@@ -1,10 +1,11 @@
 import Link from 'next/link';
 import './styles/Navbar.css';
 import { logoutUser } from '@/services/auth';
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 
 export default function NavbarLayout({ children }) {
   const router = useRouter();
+  const pathname = usePathname();
 
   const handleLogout = async () => {
     if (window.confirm("คุณต้องการออกจากระบบใช่หรือไม่?")) {
@@ -18,44 +19,56 @@ export default function NavbarLayout({ children }) {
     }
   };
 
+  const menuItems = [
+    { name: 'Dashboard', path: '/dashboard', icon: 'fa-chart-pie' },
+    { name: 'Report', path: '/Report_', icon: 'fa-circle-exclamation' },
+    { name: 'History Usage', path: '/history_usage', icon: 'fa-history' },
+    { name: 'Washer Info', path: '/washer-info', icon: 'fa-washing-machine' },
+    { name: 'Profile', path: '/profile', icon: 'fa-user' },
+  ];
+
   return (
     <div className="layoutContainer">
-      
+
       {/* แถบเมนูด้านซ้าย (Sidebar) */}
       <aside className="sidebar">
         <div className="logoArea">
-          <span className="logoText">LOGO</span>
+          <div className="logoText">
+            <i className="fa-solid fa-water" style={{color: '#3b82f6'}}></i>
+            <span>OWNER</span>
+          </div>
         </div>
-        
-        {/* ใช้ Link แทน a href */}
+
         <ul className="navLinks">
-          <li><Link href="/dashboard">Dashboard</Link></li>
-          <li><Link href="/Report_">Report</Link></li>
-          <li><Link href="/history_usage">History Usage</Link></li>
-          <li><Link href="/washer-info">Washer Info</Link></li>
-          <li><Link href="/profile">Profile</Link></li>
+          {menuItems.map((item) => (
+            <li key={item.path}>
+              <Link href={item.path} className={pathname === item.path ? 'active' : ''}>
+                <i className={`fa-solid ${item.icon}`} style={{width: '24px', marginRight: '10px'}}></i>
+                {item.name}
+              </Link>
+            </li>
+          ))}
         </ul>
-        
+
         <div className="logoutContainer">
           <button className="logoutBtn" onClick={handleLogout}>
-            <img src="/picture/logout.png" alt="Logout" />
+            <i className="fa-solid fa-right-from-bracket"></i>
+            <span>Sign Out</span>
           </button>
         </div>
       </aside>
 
       {/* พื้นที่เนื้อหาหลักด้านขวา */}
       <div className="mainWrapper">
-        
+
         {/* แถบเมนูด้านบน (Top Navbar) */}
         <header className="topNavbar">
           <div className="navIcons">
-            {/* หมายเหตุ: ใน Next.js นิยมใช้ library อย่าง 'react-icons' มากกว่าการดึง CDN นอกมาตรงๆ แต่ถ้าคุณใส่ CDN FontAwesome ไว้ที่ไฟล์หลักแล้ว ก็ใช้แบบนี้ได้เลยครับ */}
-            <i className="fa-solid fa-bell"></i>
-            <i className="fa-solid fa-circle-user"></i>
+            <Link href="/profile"><i className="fa-solid fa-circle-user"></i></Link>
           </div>
         </header>
 
-        {/* พื้นที่สำหรับแสดงเนื้อหาของแต่ละหน้า (แทนที่สีเทา) */}
+        {/* พื้นที่สำหรับแสดงเนื้อหาของแต่ละหน้า */}
         <main className="contentArea">
           {children}
         </main>

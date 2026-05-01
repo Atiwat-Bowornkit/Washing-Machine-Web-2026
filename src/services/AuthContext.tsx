@@ -34,9 +34,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           
           if (!querySnapshot.empty) {
             const doc = querySnapshot.docs[0];
+            console.log("Found Owner Document:", doc.id, doc.data());
             setOwnerData({ id: doc.id, ...doc.data() });
           } else {
-            console.error("No owner found for this email");
+            console.error(`No owner found for this email: ${firebaseUser.email}`);
             setOwnerData(null);
           }
         } catch (error) {
