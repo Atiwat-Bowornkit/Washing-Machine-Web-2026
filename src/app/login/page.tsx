@@ -20,7 +20,6 @@ export default function LoginPage() {
     setLoading(true);
   
     try {
-      // ลบช่องว่างหัวท้ายออกก่อนส่งให้ Firebase
       await loginUser(email.trim(), password.trim());
       router.push('/dashboard');
     } catch (error) {
