@@ -163,36 +163,26 @@
 
 .washers-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
   gap: 16px;
   overflow-y: auto;
-  padding-right: 8px;
+  padding: 4px;
   flex-grow: 1;
-}
-
-/* Scrollbar styling */
-.washers-grid::-webkit-scrollbar {
-  width: 6px;
-}
-.washers-grid::-webkit-scrollbar-track {
-  background: #f1f5f9;
-  border-radius: 10px;
-}
-.washers-grid::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 10px;
+  align-content: start; /* ป้องกันการยืดตัวในแนวตั้ง */
 }
 
 .washer-item-new {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 12px;
+  padding: 16px 12px;
   border-radius: 12px;
   background-color: #f8fafc;
   transition: all 0.2s;
-  border: 1px solid transparent;
+  border: 1px solid #e2e8f0;
+  height: 120px; /* กำหนดความสูงคงที่เพื่อไม่ให้ยืดเกินไป */
 }
 
 .washer-item-new:hover {

@@ -6,7 +6,17 @@ import {
     signOut, 
     sendPasswordResetEmail,
     GoogleAuthProvider, 
-    signInWithPopup} from 'firebase/auth';
+    signInWithPopup,
+    updatePassword} from 'firebase/auth';
+
+export const updatePasswordUser = async (user, newPassword) => {
+    try {
+        await updatePassword(user, newPassword);
+    } catch (error) {
+        console.error("Update Password Error:", error);
+        throw error
+    }
+};
 
 export const registerUser = async (email, password, name) => {
     try {
