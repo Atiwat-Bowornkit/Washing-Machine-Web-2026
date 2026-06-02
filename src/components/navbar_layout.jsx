@@ -2,10 +2,12 @@ import Link from 'next/link';
 import './styles/Navbar.css';
 import { logoutUser } from '@/services/auth';
 import { useRouter, usePathname } from 'next/navigation';
+import { useAuth } from '@/services/AuthContext';
 
 export default function NavbarLayout({ children }) {
   const router = useRouter();
   const pathname = usePathname();
+  const { user, ownerData } = useAuth();
 
   const handleLogout = async () => {
     if (window.confirm("คุณต้องการออกจากระบบใช่หรือไม่?")) {
@@ -23,7 +25,7 @@ export default function NavbarLayout({ children }) {
     { name: 'Dashboard', path: '/dashboard', icon: 'fa-chart-pie' },
     { name: 'Report', path: '/Report_', icon: 'fa-circle-exclamation' },
     { name: 'History Usage', path: '/history_usage', icon: 'fa-history' },
-    { name: 'Washer Info', path: '/washer-info', icon: 'fa-washing-machine' },
+    { name: 'Washer Info', path: '/washer-info', icon: 'fa-screwdriver-wrench' },
     { name: 'Profile', path: '/profile', icon: 'fa-user' },
   ];
 
@@ -64,7 +66,13 @@ export default function NavbarLayout({ children }) {
         {/* แถบเมนูด้านบน (Top Navbar) */}
         <header className="topNavbar">
           <div className="navIcons">
-            <Link href="/profile"><i className="fa-solid fa-circle-user"></i></Link>
+            <Link href="/profile" className="nav-profile-link">
+              <img 
+                src={user?.photoURL || "https://ui-avatars.com/api/?name=" + (ownerData?.Owner_name || "Owner") + "&background=random&size=40"} 
+                alt="Profile"
+                className="nav-avatar"
+              />
+            </Link>
           </div>
         </header>
 
