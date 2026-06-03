@@ -197,41 +197,50 @@ export default function WasherInfoPage() {
               <button className="close-btn" onClick={() => setEditingWasher(null)}>×</button>
             </div>
 
-            <div className="form-group">
-              <label>ชื่อเครื่องซักผ้า</label>
-              <input 
-                type="text" 
-                className="form-input"
-                value={editForm.Washer_name}
-                onChange={(e) => setEditForm({...editForm, Washer_name: e.target.value})}
-              />
+            <div className="modal-body">
+              <div className="form-group">
+                <label className="form-label">ชื่อเครื่องซักผ้า</label>
+                <input 
+                  type="text" 
+                  className="form-input"
+                  value={editForm.Washer_name}
+                  onChange={(e) => setEditForm({...editForm, Washer_name: e.target.value})}
+                  placeholder="เช่น เครื่องที่ 1"
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">ประเภทเครื่อง</label>
+                <select 
+                  className="form-input"
+                  value={editForm.Washer_type}
+                  onChange={(e) => setEditForm({...editForm, Washer_type: e.target.value})}
+                >
+                  <option value="ฝาหน้า">ฝาหน้า</option>
+                  <option value="ฝาบน">ฝาบน</option>
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">ราคาซัก (บาท)</label>
+                <input 
+                  type="number" 
+                  className="form-input"
+                  value={editForm.Washer_price}
+                  onChange={(e) => setEditForm({...editForm, Washer_price: e.target.value})}
+                />
+              </div>
             </div>
 
-            <div className="form-group">
-              <label>ประเภทเครื่อง</label>
-              <select 
-                className="form-input"
-                value={editForm.Washer_type}
-                onChange={(e) => setEditForm({...editForm, Washer_type: e.target.value})}
+            <div className="modal-footer" style={{ display: 'flex', flexDirection: 'row', justifyContent: 'flex-end', gap: '12px' }}>
+              <button className="delete-btn-text" onClick={() => setEditingWasher(null)}>ยกเลิก</button>
+              <button 
+                className="save-btn" 
+                onClick={handleSaveEdit}
+                style={{ backgroundColor: '#3b82f6', color: 'white', border: 'none', padding: '10px 24px', borderRadius: '10px', fontWeight: '700', cursor: 'pointer' }}
               >
-                <option value="ฝาหน้า">ฝาหน้า</option>
-                <option value="ฝาบน">ฝาบน</option>
-              </select>
-            </div>
-
-            <div className="form-group">
-              <label>ราคาซัก (บาท)</label>
-              <input 
-                type="number" 
-                className="form-input"
-                value={editForm.Washer_price}
-                onChange={(e) => setEditForm({...editForm, Washer_price: e.target.value})}
-              />
-            </div>
-
-            <div className="modal-footer">
-              <button className="cancel-btn" onClick={() => setEditingWasher(null)}>ยกเลิก</button>
-              <button className="save-btn" onClick={handleSaveEdit}>บันทึกการเปลี่ยนแปลง</button>
+                บันทึกการเปลี่ยนแปลง
+              </button>
             </div>
           </div>
         </div>

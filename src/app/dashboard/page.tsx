@@ -70,143 +70,187 @@ export default function DashboardPage() {
         }
 
         // Fetch Washer IDs to filter USAGE_HISTORY
-        const washerQ = query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', dormIds));
+        // Handle > 30 dormitories by chunking
+        const dormChunks = [];
+        for (let i = 0; i < dormIds.length; i += 30) {
+          dormChunks.push(dormIds.slice(i, i + 30));
+        }
+
+        const washerList: any[] = [];
+        const currentWasherIds: string[] = [];
+
+        // For washers, we'll use a simplified approach for now: subscribe to the first 30 dorms' washers
+        // or better, fetch all washers and then set up multiple usage listeners
+        const washersSnapshot = await getDocs(query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', dormIds.slice(0, 30))));
+        washersSnapshot.forEach(doc => {
+          washerList.push({ id: doc.id, ...doc.data() });
+          currentWasherIds.push(doc.id);
+        });
         
-        // Subscribe to washers for real-time status updates
-        unsubscribeWashersCleanup = onSnapshot(washerQ, (snapshot) => {
-          const washerList: any[] = [];
-          const currentWasherIds: string[] = [];
+        washerList.sort((a, b) => String(a.Washer_name || "").localeCompare(String(b.Washer_name || "")));
+        setWashers(washerList);
+
+        if (currentWasherIds.length > 0) {
+          setupUsageListener(currentWasherIds);
+        }
+
+        // Subscribe to washers for real-time status updates (first 30 dorms)
+        unsubscribeWashersCleanup = onSnapshot(query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', dormIds.slice(0, 30))), (snapshot) => {
+          const updatedList: any[] = [];
+          const updatedIds: string[] = [];
           snapshot.forEach((doc) => {
-            washerList.push({ id: doc.id, ...doc.data() });
-            currentWasherIds.push(doc.id);
+            updatedList.push({ id: doc.id, ...doc.data() });
+            updatedIds.push(doc.id);
           });
-          washerList.sort((a, b) => String(a.Washer_name || "").localeCompare(String(b.Washer_name || "")));
-          setWashers(washerList);
-
-          // Setup Usage History listener after we have washer IDs
-          if (currentWasherIds.length > 0) {
-            setupUsageListener(currentWasherIds);
-          }
+          updatedList.sort((a, b) => String(a.Washer_name || "").localeCompare(String(b.Washer_name || "")));
+          setWashers(updatedList);
+          setupUsageListener(updatedIds);
         });
 
-        const reportQ = query(
-          collection(db, 'REPORT'), 
-          where('Dormitory_ID', 'in', dormIds),
-          where('Report_status', '==', 'pending')
-        );
-        unsubscribeReportsCleanup = onSnapshot(reportQ, (snapshot) => {
-          setPendingReports(snapshot.size);
-          const ids = new Set<string>();
-          snapshot.forEach(doc => {
-            const data = doc.data();
-            if (data.Washer_ID) ids.add(data.Washer_ID);
+        // Setup Reports Listeners for each dorm chunk
+        let unsubscribeReportsList: (() => void)[] = [];
+        const reportsByChunk = new Map<number, any[]>();
+
+        dormChunks.forEach((chunk, index) => {
+          const reportQ = query(
+            collection(db, 'REPORT'), 
+            where('Dormitory_ID', 'in', chunk),
+            where('Report_status', '==', 'pending')
+          );
+
+          const unsub = onSnapshot(reportQ, (snapshot) => {
+            const chunkReports = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            reportsByChunk.set(index, chunkReports);
+
+            // Aggregate all report chunks
+            const allPendingReports = Array.from(reportsByChunk.values()).flat();
+            setPendingReports(allPendingReports.length);
+
+            const ids = new Set<string>();
+            allPendingReports.forEach(data => {
+              if (data.Washer_ID) ids.add(data.Washer_ID);
+            });
+            setBrokenWasherIds(ids);
           });
-          setBrokenWasherIds(ids);
+          unsubscribeReportsList.push(unsub);
         });
+
+        // Store cleanup function
+        unsubscribeReportsCleanup = () => unsubscribeReportsList.forEach(unsub => unsub());
 
       } catch (error) {
         console.error("Error fetching dashboard data:", error);
       }
     };
 
-    let unsubscribeUsage: () => void;
+    let unsubscribeUsageList: (() => void)[] = [];
     const setupUsageListener = (washerIds: string[]) => {
-      if (unsubscribeUsage) unsubscribeUsage();
+      // Cleanup previous listeners
+      unsubscribeUsageList.forEach(unsub => unsub());
+      unsubscribeUsageList = [];
       
       const now = new Date();
       const currentYear = now.getFullYear();
       const currentMonth = now.getMonth();
       const startOfYear = new Date(currentYear, 0, 1);
       
-      // Limit to 30 washers due to Firestore 'in' query limitation
-      const limitedWasherIds = washerIds.slice(0, 30);
-      const usageRef = collection(db, 'USAGE_HISTORY');
-      const q = query(
-        usageRef, 
-        where('Washer_ID', 'in', limitedWasherIds),
-        where('UsageHistory_timestamp', '>=', startOfYear)
-      );
+      // Split washerIds into chunks of 30
+      const chunks: string[][] = [];
+      for (let i = 0; i < washerIds.length; i += 30) {
+        chunks.push(washerIds.slice(i, i + 30));
+      }
 
-      unsubscribeUsage = onSnapshot(q, (snapshot) => {
-        console.log(`Usage History Update: received ${snapshot.size} documents`);
-        
-        const newDaily = JSON.parse(JSON.stringify(initialDaily));
-        const newYearly = JSON.parse(JSON.stringify(initialYearly));
-        const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-        const newMonthly = Array.from({ length: daysInMonth }, (_, i) => ({ name: `${i + 1}`, revenue: 0 }));
-        
-        const customMap = new Map();
+      // Track revenue from each chunk to aggregate later
+      const chunkResults = new Map<number, any[]>();
 
-        snapshot.forEach((doc) => {
-          const data = doc.data();
-          // Debugging individual document
-          if (!data.UsageHistory_timestamp || data.UsageHistory_price === undefined) {
-            console.warn("Document missing fields:", doc.id, data);
-            return;
-          }
+      chunks.forEach((chunk, index) => {
+        const usageRef = collection(db, 'USAGE_HISTORY');
+        const q = query(
+          usageRef, 
+          where('Washer_ID', 'in', chunk),
+          where('UsageHistory_timestamp', '>=', startOfYear)
+        );
 
-          const usageDate = data.UsageHistory_timestamp.toDate();
-          const price = Number(data.UsageHistory_price) || 0;
-          const usageYear = usageDate.getFullYear();
-          const usageMonth = usageDate.getMonth();
+        const unsub = onSnapshot(q, (snapshot) => {
+          console.log(`Chunk ${index} Update: received ${snapshot.size} documents`);
+          
+          const rawDocs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+          chunkResults.set(index, rawDocs);
 
-          // รายวัน (ของวันนี้)
-          if (usageDate.toDateString() === now.toDateString()) {
-            const hour = usageDate.getHours();
-            if (hour < 6) newDaily[0].revenue += price;
-            else if (hour < 12) newDaily[1].revenue += price;
-            else if (hour < 18) newDaily[2].revenue += price;
-            else newDaily[3].revenue += price;
-          }
-
-          // รายเดือน (ของเดือนนี้)
-          if (usageMonth === currentMonth && usageYear === currentYear) {
-            newMonthly[usageDate.getDate() - 1].revenue += price;
-          }
-
-          // รายปี (ของปีนี้)
-          if (usageYear === currentYear) {
-            newYearly[usageMonth].revenue += price;
-          }
-
-          // ช่วงเวลาที่กำหนด (Custom Range)
-          if (startDate && endDate) {
-            const start = new Date(startDate);
-            start.setHours(0, 0, 0, 0);
-            const end = new Date(endDate);
-            end.setHours(23, 59, 59, 999);
-
-            if (usageDate >= start && usageDate <= end) {
-              const dateStr = usageDate.toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit' });
-              customMap.set(dateStr, (customMap.get(dateStr) || 0) + price);
-            }
-          }
+          // Aggregate all chunks
+          aggregateAndSetData(Array.from(chunkResults.values()).flat(), now, currentYear, currentMonth);
+        }, (error) => {
+          console.error(`Firebase Query Error (Chunk ${index}):`, error);
         });
-
-        console.log("Calculated Monthly Revenue Sum:", newMonthly.reduce((a, b) => a + b.revenue, 0));
         
-        setDailyData(newDaily);
-        setMonthlyData(newMonthly);
-        setYearlyData(newYearly);
+        unsubscribeUsageList.push(unsub);
+      });
+    };
 
-        if (startDate && endDate) {
-          const sortedCustom = Array.from(customMap.entries())
-            .map(([name, revenue]) => ({ name, revenue }))
-            .sort((a, b) => a.name.localeCompare(b.name));
-          setCustomData(sortedCustom);
+    const aggregateAndSetData = (allDocs: any[], now: Date, currentYear: number, currentMonth: number) => {
+      const newDaily = JSON.parse(JSON.stringify(initialDaily));
+      const newYearly = JSON.parse(JSON.stringify(initialYearly));
+      const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+      const newMonthly = Array.from({ length: daysInMonth }, (_, i) => ({ name: `${i + 1}`, revenue: 0 }));
+      const customMap = new Map();
+
+      allDocs.forEach((data) => {
+        if (!data.UsageHistory_timestamp || data.UsageHistory_price === undefined) return;
+
+        const usageDate = data.UsageHistory_timestamp.toDate();
+        const price = Number(data.UsageHistory_price) || 0;
+        const usageYear = usageDate.getFullYear();
+        const usageMonth = usageDate.getMonth();
+
+        // รายวัน (ของวันนี้)
+        if (usageDate.toDateString() === now.toDateString()) {
+          const hour = usageDate.getHours();
+          if (hour < 6) newDaily[0].revenue += price;
+          else if (hour < 12) newDaily[1].revenue += price;
+          else if (hour < 18) newDaily[2].revenue += price;
+          else newDaily[3].revenue += price;
         }
-      }, (error) => {
-        console.error("Firebase Query Error (Usage History):", error);
-        if (error.message.includes("composite index")) {
-          console.warn("Please click the link above in the console to create the required Firestore index.");
+
+        // รายเดือน (ของเดือนนี้)
+        if (usageMonth === currentMonth && usageYear === currentYear) {
+          newMonthly[usageDate.getDate() - 1].revenue += price;
+        }
+
+        // รายปี (ของปีนี้)
+        if (usageYear === currentYear) {
+          newYearly[usageMonth].revenue += price;
+        }
+
+        // ช่วงเวลาที่กำหนด (Custom Range)
+        if (startDate && endDate) {
+          const start = new Date(startDate);
+          start.setHours(0, 0, 0, 0);
+          const end = new Date(endDate);
+          end.setHours(23, 59, 59, 999);
+
+          if (usageDate >= start && usageDate <= end) {
+            const dateStr = usageDate.toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit' });
+            customMap.set(dateStr, (customMap.get(dateStr) || 0) + price);
+          }
         }
       });
+
+      setDailyData(newDaily);
+      setMonthlyData(newMonthly);
+      setYearlyData(newYearly);
+
+      if (startDate && endDate) {
+        const sortedCustom = Array.from(customMap.entries())
+          .map(([name, revenue]) => ({ name, revenue }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        setCustomData(sortedCustom);
+      }
     };
 
     fetchData();
 
     return () => {
-      if (unsubscribeUsage) unsubscribeUsage();
+      unsubscribeUsageList.forEach(unsub => unsub());
       if (unsubscribeWashersCleanup) unsubscribeWashersCleanup();
       if (unsubscribeReportsCleanup) unsubscribeReportsCleanup();
     };

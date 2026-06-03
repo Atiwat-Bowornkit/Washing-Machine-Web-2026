@@ -45,56 +45,69 @@ export default function HistoryUsagePage() {
 
         // 3. ติดตาม USAGE_HISTORY โดยใช้ Washer_ID
         // หมายเหตุ: Firestore 'in' query รองรับได้สูงสุด 30 รายการ
-        const usageQ = query(
-          collection(db, 'USAGE_HISTORY'),
-          where('Washer_ID', 'in', washerIds.slice(0, 30)) 
-        );
+        const washerChunks: string[][] = [];
+        for (let i = 0; i < washerIds.length; i += 30) {
+          washerChunks.push(washerIds.slice(i, i + 30));
+        }
 
-        // ใช้ Cache นอก onSnapshot เพื่อให้จำข้อมูลผู้ใช้ข้ามการอัปเดตได้
         const userCache = new Map<string, string>();
+        let unsubscribeList: (() => void)[] = [];
+        const historyChunksMap = new Map<number, any[]>();
 
-        unsubscribe = onSnapshot(usageQ, async (snapshot) => {
-          const docs = snapshot.docs;
-          
-          // รวบรวม User_ID ทั้งหมดที่ยังไม่มีใน Cache
-          const missingUserIds = Array.from(new Set(
-            docs.map(d => d.data().User_ID).filter(id => id && !userCache.has(id))
-          )) as string[];
+        washerChunks.forEach((chunk, chunkIndex) => {
+          const usageQ = query(
+            collection(db, 'USAGE_HISTORY'),
+            where('Washer_ID', 'in', chunk) 
+          );
 
-          // ดึงข้อมูลผู้ใช้ที่ขาดหายไปแบบขนาน
-          if (missingUserIds.length > 0) {
-            await Promise.all(missingUserIds.map(async (uid) => {
-              try {
-                const userSnap = await getDoc(doc(db, 'USER', uid));
-                userCache.set(uid, userSnap.exists() ? userSnap.data().User_name : "User Not Found");
-              } catch (err) {
-                console.error("Error fetching user:", uid, err);
-                userCache.set(uid, "Error Loading User");
-              }
-            }));
-          }
+          const unsub = onSnapshot(usageQ, async (snapshot) => {
+            const docs = snapshot.docs;
+            
+            // หา User_ID ที่ยังไม่มีใน Cache
+            const missingUserIds = Array.from(new Set(
+              docs.map(d => d.data().User_ID).filter(id => id && !userCache.has(id))
+            )) as string[];
 
-          const historyData = docs.map((document) => {
-            const data = document.data();
-            return {
-              id: document.id,
-              washerName: washerNameMap.get(data.Washer_ID) || "ไม่ระบุเครื่อง",
-              userName: data.User_ID ? (userCache.get(data.User_ID) || "Loading...") : "General User",
-              price: data.UsageHistory_price || 0,
-              timestamp: data.UsageHistory_timestamp?.toDate() || new Date(),
-              status: 'Completed'
-            };
+            if (missingUserIds.length > 0) {
+              await Promise.all(missingUserIds.map(async (uid) => {
+                try {
+                  const userSnap = await getDoc(doc(db, 'USER', uid));
+                  userCache.set(uid, userSnap.exists() ? userSnap.data().User_name : "User Not Found");
+                } catch (err) {
+                  userCache.set(uid, "Error");
+                }
+              }));
+            }
+
+            const chunkData = docs.map((document) => {
+              const data = document.data();
+              return {
+                id: document.id,
+                washerName: washerNameMap.get(data.Washer_ID) || "ไม่ระบุเครื่อง",
+                userName: data.User_ID ? (userCache.get(data.User_ID) || "Loading...") : "General User",
+                price: data.UsageHistory_price || 0,
+                timestamp: data.UsageHistory_timestamp?.toDate() || new Date(),
+                status: 'Completed'
+              };
+            });
+
+            historyChunksMap.set(chunkIndex, chunkData);
+
+            // รวมข้อมูลจากทุก Chunk และเรียงลำดับใหม่
+            const allHistory = Array.from(historyChunksMap.values()).flat();
+            allHistory.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+
+            setHistory(allHistory);
+            setLoading(false);
+          }, (error) => {
+            console.error(`Error in onSnapshot USAGE_HISTORY (Chunk ${chunkIndex}):`, error);
           });
-
-          // Sort by latest first
-          historyData.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-
-          setHistory(historyData);
-          setLoading(false);
-        }, (error) => {
-          console.error("Error in onSnapshot USAGE_HISTORY:", error);
-          setLoading(false);
+          
+          unsubscribeList.push(unsub);
         });
+
+        // Store unsubscribe function
+        unsubscribe = () => unsubscribeList.forEach(u => u());
 
       } catch (error) {
         console.error("Error fetching history:", error);
@@ -114,10 +127,55 @@ export default function HistoryUsagePage() {
     item.userName.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const handleExportCSV = () => {
+    if (history.length === 0) {
+      alert('ไม่มีข้อมูลสำหรับส่งออก');
+      return;
+    }
+
+    // Header ของ CSV
+    const headers = ['วันที่-เวลา', 'เครื่องที่ใช้งาน', 'ผู้ใช้งาน', 'ราคา (บาท)', 'สถานะ'];
+    
+    // ข้อมูลใน CSV
+    const csvData = history.map(item => [
+      `"${item.timestamp.toLocaleString('th-TH')}"`,
+      `"${item.washerName}"`,
+      `"${item.userName}"`,
+      item.price,
+      'สำเร็จ'
+    ]);
+
+    // รวมหัวข้อและข้อมูล
+    const csvContent = [headers, ...csvData]
+      .map(e => e.join(","))
+      .join("\n");
+
+    // สร้างไฟล์และดาวน์โหลด (ใช้ BOM เพื่อให้อ่านภาษาไทยใน Excel ได้)
+    const blob = new Blob(["\ufeff" + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.setAttribute("href", url);
+    link.setAttribute("download", `ประวัติการใช้งาน_${new Date().toLocaleDateString('th-TH')}.csv`);
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   return (
     <div className="history-container">
-      <div className="history-header">
-        <h1 className="history-title">ประวัติการใช้งาน</h1>
+      <div className="history-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h1 className="history-title" style={{ margin: 0 }}>ประวัติการใช้งาน</h1>
+        <button 
+          onClick={handleExportCSV}
+          style={{ 
+            backgroundColor: '#10b981', color: 'white', border: 'none', 
+            padding: '10px 20px', borderRadius: '12px', fontWeight: '700', cursor: 'pointer',
+            display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 6px -1px rgba(16, 185, 129, 0.3)'
+          }}
+        >
+          <i className="fa-solid fa-file-export"></i> ส่งออกข้อมูล (CSV)
+        </button>
       </div>
 
       <div className="history-card">

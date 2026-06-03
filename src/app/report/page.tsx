@@ -40,74 +40,89 @@ export default function ReportPage() {
         const washerMap = new Map();
         washersSnapshot.docs.forEach(d => washerMap.set(d.id, d.data()));
 
-        const reportRef = collection(db, 'REPORT');
-        const q = query(reportRef, where('Dormitory_ID', 'in', dormIds));
+        const dormChunks: string[][] = [];
+        for (let i = 0; i < dormIds.length; i += 30) {
+          dormChunks.push(dormIds.slice(i, i + 30));
+        }
 
-        // ใช้ Cache นอก onSnapshot เพื่อความลื่นไหล
         const userCache = new Map<string, any>();
+        let unsubscribeList: (() => void)[] = [];
+        const reportChunksMap = new Map<number, any[]>();
 
-        unsubscribeReports = onSnapshot(q, async (snapshot) => {
-          const docs = snapshot.docs;
-          
-          // หา User_ID ที่ยังไม่มีใน Cache
-          const missingUserIds = Array.from(new Set(
-            docs.map(d => d.data().User_ID).filter(id => id && !userCache.has(id))
-          )) as string[];
+        dormChunks.forEach((chunk, chunkIndex) => {
+          const q = query(collection(db, 'REPORT'), where('Dormitory_ID', 'in', chunk));
 
-          if (missingUserIds.length > 0) {
-            await Promise.all(missingUserIds.map(async (uid) => {
-              try {
-                const userSnap = await getDoc(doc(db, 'USER', uid));
-                userCache.set(uid, userSnap.exists() ? userSnap.data() : null);
-              } catch (err) {
-                console.error("Error fetching user for report:", uid, err);
-              }
-            }));
-          }
-
-          const reportsData = docs.map((document) => {
-            const data = document.data();
-            let dormData = dormMap.get(data.Dormitory_ID);
+          const unsub = onSnapshot(q, async (snapshot) => {
+            const docs = snapshot.docs;
             
-            let userName = "ไม่ระบุชื่อ";
-            let userPhone = "ไม่ระบุเบอร์โทร";
-            let washerName = "ไม่ระบุเครื่อง";
+            // หา User_ID ที่ยังไม่มีใน Cache
+            const missingUserIds = Array.from(new Set(
+              docs.map(d => d.data().User_ID).filter(id => id && !userCache.has(id))
+            )) as string[];
 
-            if (data.User_ID) {
-              const userData = userCache.get(data.User_ID);
-              if (userData) {
-                userName = userData.User_name || "ไม่ระบุชื่อ";
-                userPhone = userData.User_phone || "ไม่ระบุเบอร์โทร";
+            if (missingUserIds.length > 0) {
+              await Promise.all(missingUserIds.map(async (uid) => {
+                try {
+                  const userSnap = await getDoc(doc(db, 'USER', uid));
+                  userCache.set(uid, userSnap.exists() ? userSnap.data() : null);
+                } catch (err) {
+                  console.error("Error fetching user for report:", uid, err);
+                }
+              }));
+            }
+
+            const chunkData = docs.map((document) => {
+              const data = document.data();
+              let dormData = dormMap.get(data.Dormitory_ID);
+              
+              let userName = "ไม่ระบุชื่อ";
+              let userPhone = "ไม่ระบุเบอร์โทร";
+              let washerName = "ไม่ระบุเครื่อง";
+
+              if (data.User_ID) {
+                const userData = userCache.get(data.User_ID);
+                if (userData) {
+                  userName = userData.User_name || "ไม่ระบุชื่อ";
+                  userPhone = userData.User_phone || "ไม่ระบุเบอร์โทร";
+                }
               }
-            }
 
-            const washerData = washerMap.get(data.Washer_ID);
-            if (washerData) {
-              washerName = washerData.Washer_name || "เครื่องที่ " + data.Washer_ID.substring(0,4);
-            }
+              const washerData = washerMap.get(data.Washer_ID);
+              if (washerData) {
+                washerName = washerData.Washer_name || "เครื่องที่ " + data.Washer_ID.substring(0,4);
+              }
 
-            return {
-              id: document.id,
-              problem: data.Report_name || "ไม่ได้ระบุปัญหา",
-              detail: data.Report_detail || "ไม่มีรายละเอียดเพิ่มเติม",
-              dormName: dormData?.Dormitory_name || "ไม่ระบุหอพัก",
-              washerName: washerName,
-              date: data.Report_timestamp 
-                ? data.Report_timestamp.toDate().toLocaleString('th-TH') 
-                : "ไม่ระบุวันที่",
-              timestamp: data.Report_timestamp?.toDate() || new Date(0),
-              userName: userName,
-              userPhone: userPhone,
-              status: data.Report_status || "pending",
-              imageUrl: data.Report_image || null,
-              washerId: data.Washer_ID
-            };
+              return {
+                id: document.id,
+                problem: data.Report_name || "ไม่ได้ระบุปัญหา",
+                detail: data.Report_detail || "ไม่มีรายละเอียดเพิ่มเติม",
+                dormName: dormData?.Dormitory_name || "ไม่ระบุหอพัก",
+                washerName: washerName,
+                date: data.Report_timestamp 
+                  ? data.Report_timestamp.toDate().toLocaleString('th-TH') 
+                  : "ไม่ระบุวันที่",
+                timestamp: data.Report_timestamp?.toDate() || new Date(0),
+                userName: userName,
+                userPhone: userPhone,
+                status: data.Report_status || "pending",
+                imageUrl: data.Report_image || null,
+                washerId: data.Washer_ID
+              };
+            });
+
+            reportChunksMap.set(chunkIndex, chunkData);
+
+            // Aggregate all chunks and sort
+            const allReports = Array.from(reportChunksMap.values()).flat();
+            allReports.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime()); 
+            setReports(allReports);
+            setLoading(false);
           });
 
-          reportsData.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime()); 
-          setReports(reportsData);
-          setLoading(false);
+          unsubscribeList.push(unsub);
         });
+
+        unsubscribeReports = () => unsubscribeList.forEach(u => u());
       } catch (error) {
         console.error("Error setting up reports listener:", error);
         setLoading(false);
