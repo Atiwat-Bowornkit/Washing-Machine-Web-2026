@@ -6,7 +6,7 @@ import '@/components/styles/washer_info.css';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 
 import { collection, onSnapshot, query, where, getDocs, doc, updateDoc } from 'firebase/firestore';
-import { db } from '../../../lib/firebase';
+import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
 
 const initialDaily = [
@@ -25,7 +25,14 @@ export default function DashboardPage() {
   const { ownerData } = useAuth();
   const [timeMode, setTimeMode] = useState('monthly');
   const [dailyData, setDailyData] = useState(initialDaily);
-  const [monthlyData, setMonthlyData] = useState<any[]>([]);
+  
+  // Initialize monthlyData with current month's dates
+  const [monthlyData, setMonthlyData] = useState<any[]>(() => {
+    const now = new Date();
+    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    return Array.from({ length: daysInMonth }, (_, i) => ({ name: `${i + 1}`, revenue: 0 }));
+  });
+  
   const [yearlyData, setYearlyData] = useState(initialYearly);
   const [customData, setCustomData] = useState<any[]>([]);
   
@@ -62,10 +69,30 @@ export default function DashboardPage() {
           return;
         }
 
+        // Fetch Washer IDs to filter USAGE_HISTORY
+        const washerQ = query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', dormIds));
+        
+        // Subscribe to washers for real-time status updates
+        unsubscribeWashersCleanup = onSnapshot(washerQ, (snapshot) => {
+          const washerList: any[] = [];
+          const currentWasherIds: string[] = [];
+          snapshot.forEach((doc) => {
+            washerList.push({ id: doc.id, ...doc.data() });
+            currentWasherIds.push(doc.id);
+          });
+          washerList.sort((a, b) => String(a.Washer_name || "").localeCompare(String(b.Washer_name || "")));
+          setWashers(washerList);
+
+          // Setup Usage History listener after we have washer IDs
+          if (currentWasherIds.length > 0) {
+            setupUsageListener(currentWasherIds);
+          }
+        });
+
         const reportQ = query(
           collection(db, 'REPORT'), 
           where('Dormitory_ID', 'in', dormIds),
-          where('Report_status', '==', 'รอการแก้ไข')
+          where('Report_status', '==', 'pending')
         );
         unsubscribeReportsCleanup = onSnapshot(reportQ, (snapshot) => {
           setPendingReports(snapshot.size);
@@ -77,96 +104,109 @@ export default function DashboardPage() {
           setBrokenWasherIds(ids);
         });
 
-        const washerQ = query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', dormIds));
-        unsubscribeWashersCleanup = onSnapshot(washerQ, (snapshot) => {
-          const washerList: any[] = [];
-          snapshot.forEach((doc) => {
-            washerList.push({ id: doc.id, ...doc.data() });
-          });
-          washerList.sort((a, b) => String(a.Washer_name || "").localeCompare(String(b.Washer_name || "")));
-          setWashers(washerList);
-        });
-
       } catch (error) {
         console.error("Error fetching dashboard data:", error);
       }
     };
 
-    fetchData();
-
-    const now = new Date();
-    const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth();
-    
-    // ดึงข้อมูลตั้งแต่ต้นปีเพื่อรองรับรายปี
-    const startOfYear = new Date(currentYear, 0, 1);
-    
-    const usageRef = collection(db, 'USAGE_HISTORY');
-    const q = query(usageRef, where('UsageHistory_timestamp', '>=', startOfYear));
-
-    const unsubscribeUsage = onSnapshot(q, (snapshot) => {
-      const newDaily = JSON.parse(JSON.stringify(initialDaily));
-      const newYearly = JSON.parse(JSON.stringify(initialYearly));
-      const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-      const newMonthly = Array.from({ length: daysInMonth }, (_, i) => ({ name: `${i + 1}`, revenue: 0 }));
+    let unsubscribeUsage: () => void;
+    const setupUsageListener = (washerIds: string[]) => {
+      if (unsubscribeUsage) unsubscribeUsage();
       
-      const customMap = new Map();
+      const now = new Date();
+      const currentYear = now.getFullYear();
+      const currentMonth = now.getMonth();
+      const startOfYear = new Date(currentYear, 0, 1);
+      
+      // Limit to 30 washers due to Firestore 'in' query limitation
+      const limitedWasherIds = washerIds.slice(0, 30);
+      const usageRef = collection(db, 'USAGE_HISTORY');
+      const q = query(
+        usageRef, 
+        where('Washer_ID', 'in', limitedWasherIds),
+        where('UsageHistory_timestamp', '>=', startOfYear)
+      );
 
-      snapshot.forEach((doc) => {
-        const data = doc.data();
-        if (!data.UsageHistory_timestamp || !data.UsageHistory_price) return;
-        const usageDate = data.UsageHistory_timestamp.toDate();
-        const price = Number(data.UsageHistory_price) || 0;
-        const usageYear = usageDate.getFullYear();
-        const usageMonth = usageDate.getMonth();
+      unsubscribeUsage = onSnapshot(q, (snapshot) => {
+        console.log(`Usage History Update: received ${snapshot.size} documents`);
+        
+        const newDaily = JSON.parse(JSON.stringify(initialDaily));
+        const newYearly = JSON.parse(JSON.stringify(initialYearly));
+        const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+        const newMonthly = Array.from({ length: daysInMonth }, (_, i) => ({ name: `${i + 1}`, revenue: 0 }));
+        
+        const customMap = new Map();
 
-        // รายวัน (ของวันนี้)
-        if (usageDate.toDateString() === now.toDateString()) {
-          const hour = usageDate.getHours();
-          if (hour < 6) newDaily[0].revenue += price;
-          else if (hour < 12) newDaily[1].revenue += price;
-          else if (hour < 18) newDaily[2].revenue += price;
-          else newDaily[3].revenue += price;
-        }
-
-        // รายเดือน (ของเดือนนี้)
-        if (usageMonth === currentMonth && usageYear === currentYear) {
-          newMonthly[usageDate.getDate() - 1].revenue += price;
-        }
-
-        // รายปี (ของปีนี้)
-        if (usageYear === currentYear) {
-          newYearly[usageMonth].revenue += price;
-        }
-
-        // ช่วงเวลาที่กำหนด (Custom Range)
-        if (startDate && endDate) {
-          const start = new Date(startDate);
-          start.setHours(0, 0, 0, 0);
-          const end = new Date(endDate);
-          end.setHours(23, 59, 59, 999);
-
-          if (usageDate >= start && usageDate <= end) {
-            const dateStr = usageDate.toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit' });
-            customMap.set(dateStr, (customMap.get(dateStr) || 0) + price);
+        snapshot.forEach((doc) => {
+          const data = doc.data();
+          // Debugging individual document
+          if (!data.UsageHistory_timestamp || data.UsageHistory_price === undefined) {
+            console.warn("Document missing fields:", doc.id, data);
+            return;
           }
+
+          const usageDate = data.UsageHistory_timestamp.toDate();
+          const price = Number(data.UsageHistory_price) || 0;
+          const usageYear = usageDate.getFullYear();
+          const usageMonth = usageDate.getMonth();
+
+          // รายวัน (ของวันนี้)
+          if (usageDate.toDateString() === now.toDateString()) {
+            const hour = usageDate.getHours();
+            if (hour < 6) newDaily[0].revenue += price;
+            else if (hour < 12) newDaily[1].revenue += price;
+            else if (hour < 18) newDaily[2].revenue += price;
+            else newDaily[3].revenue += price;
+          }
+
+          // รายเดือน (ของเดือนนี้)
+          if (usageMonth === currentMonth && usageYear === currentYear) {
+            newMonthly[usageDate.getDate() - 1].revenue += price;
+          }
+
+          // รายปี (ของปีนี้)
+          if (usageYear === currentYear) {
+            newYearly[usageMonth].revenue += price;
+          }
+
+          // ช่วงเวลาที่กำหนด (Custom Range)
+          if (startDate && endDate) {
+            const start = new Date(startDate);
+            start.setHours(0, 0, 0, 0);
+            const end = new Date(endDate);
+            end.setHours(23, 59, 59, 999);
+
+            if (usageDate >= start && usageDate <= end) {
+              const dateStr = usageDate.toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit' });
+              customMap.set(dateStr, (customMap.get(dateStr) || 0) + price);
+            }
+          }
+        });
+
+        console.log("Calculated Monthly Revenue Sum:", newMonthly.reduce((a, b) => a + b.revenue, 0));
+        
+        setDailyData(newDaily);
+        setMonthlyData(newMonthly);
+        setYearlyData(newYearly);
+
+        if (startDate && endDate) {
+          const sortedCustom = Array.from(customMap.entries())
+            .map(([name, revenue]) => ({ name, revenue }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+          setCustomData(sortedCustom);
+        }
+      }, (error) => {
+        console.error("Firebase Query Error (Usage History):", error);
+        if (error.message.includes("composite index")) {
+          console.warn("Please click the link above in the console to create the required Firestore index.");
         }
       });
+    };
 
-      setDailyData(newDaily);
-      setMonthlyData(newMonthly);
-      setYearlyData(newYearly);
-
-      if (startDate && endDate) {
-        const sortedCustom = Array.from(customMap.entries())
-          .map(([name, revenue]) => ({ name, revenue }))
-          .sort((a, b) => a.name.localeCompare(b.name));
-        setCustomData(sortedCustom);
-      }
-    });
+    fetchData();
 
     return () => {
-      unsubscribeUsage();
+      if (unsubscribeUsage) unsubscribeUsage();
       if (unsubscribeWashersCleanup) unsubscribeWashersCleanup();
       if (unsubscribeReportsCleanup) unsubscribeReportsCleanup();
     };
@@ -278,30 +318,30 @@ export default function DashboardPage() {
             {timeMode === 'custom' && (
               <div className="date-picker-group" style={{ display: 'flex', gap: '8px', alignItems: 'center', width: '100%', backgroundColor: '#f8fafc', padding: '12px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <label style={{ fontSize: '13px', fontWeight: '600', color: '#64748b' }}>เริ่ม:</label>
+                  <label style={{ fontSize: '13px', fontWeight: '700', color: '#1e293b' }}>เริ่ม:</label>
                   <input 
                     type="date" 
                     value={startDate} 
                     onChange={(e) => setStartDate(e.target.value)}
-                    style={{ border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 8px', fontSize: '13px' }}
+                    style={{ border: '1px solid #94a3b8', borderRadius: '6px', padding: '4px 8px', fontSize: '13px', color: '#0f172a', fontWeight: '600' }}
                   />
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <label style={{ fontSize: '13px', fontWeight: '600', color: '#64748b' }}>ถึง:</label>
+                  <label style={{ fontSize: '13px', fontWeight: '700', color: '#1e293b' }}>ถึง:</label>
                   <input 
                     type="date" 
                     value={endDate} 
                     onChange={(e) => setEndDate(e.target.value)}
-                    style={{ border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 8px', fontSize: '13px' }}
+                    style={{ border: '1px solid #94a3b8', borderRadius: '6px', padding: '4px 8px', fontSize: '13px', color: '#0f172a', fontWeight: '600' }}
                   />
                 </div>
               </div>
             )}
           </div>
           
-          <div style={{ width: '100%', height: '100%', flexGrow: 1 }}>
+          <div className="chart-container-inner" style={{ minHeight: '350px' }}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={currentChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+            <BarChart data={currentChartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="colorRev" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.8} />
@@ -313,27 +353,29 @@ export default function DashboardPage() {
                   dataKey="name" 
                   axisLine={false} 
                   tickLine={false} 
-                  tick={{ fill: '#64748b', fontSize: 12 }} 
+                  tick={{ fill: '#334155', fontSize: 12, fontWeight: '600' }} 
                   dy={10}
                 />
                 <YAxis 
                   axisLine={false} 
                   tickLine={false} 
-                  tick={{ fill: '#64748b', fontSize: 12 }} 
+                  tick={{ fill: '#334155', fontSize: 12, fontWeight: '600' }}
+                  width={50}
+                  tickFormatter={(value) => value >= 1000 ? `${(value / 1000).toFixed(1)}k` : value}
                 />
                 <Tooltip 
-                  cursor={{ fill: '#f8fafc' }}
+                  cursor={{ fill: '#f1f5f9' }}
                   contentStyle={{ 
                     borderRadius: '12px', 
-                    border: 'none', 
+                    border: '1px solid #e2e8f0', 
                     boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)',
-                    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+                    backgroundColor: 'rgba(255, 255, 255, 0.98)',
                     padding: '12px'
                   }}
-                  itemStyle={{ color: '#1e293b', fontWeight: 'bold' }}
-                  labelStyle={{ color: '#64748b', marginBottom: '4px' }}
-                  formatter={(value: number) => [`฿ ${value.toLocaleString()}`, 'รายได้']}
-                />
+                  itemStyle={{ color: '#0f172a', fontWeight: 'bold' }}
+                  labelStyle={{ color: '#1e293b', marginBottom: '4px', fontWeight: 'bold' }}
+                  formatter={(value: any) => [`฿ ${Number(value).toLocaleString()}`, 'รายได้']}
+              />
                 <Bar 
                   dataKey="revenue" 
                   fill="url(#colorRev)" 
@@ -385,7 +427,7 @@ export default function DashboardPage() {
                       <path d="M18 4h.01" />
                     </svg>
                   </div>
-                  <p className="washer-label-new">เครื่องที่ {washer.Washer_name || index + 1}</p>
+                  <p className="washer-label-new">{washer.Washer_name || index + 1}</p>
                 </div>
               );
             })}
@@ -406,7 +448,6 @@ export default function DashboardPage() {
               <div className="washer-card-header">
                 <div className="washer-name-group">
                   <h3>{selectedWasher.Washer_name || 'เครื่องซักผ้า'}</h3>
-                  <p className="washer-id-sub">ID: {selectedWasher.id.substring(0, 8)}...</p>
                 </div>
                 <button 
                   onClick={() => setSelectedWasher(null)}
@@ -431,7 +472,8 @@ export default function DashboardPage() {
                   <span className="spec-label">สถานะ</span>
                   <span className={`status-pill ${selectedWasher.Washer_status}`} style={{ display: 'inline-block', width: 'fit-content' }}>
                     {selectedWasher.Washer_status === 'ready' ? 'พร้อมใช้งาน' : 
-                     selectedWasher.Washer_status === 'busy' ? 'กำลังทำงาน' : 'ปิดปรับปรุง'}
+                     selectedWasher.Washer_status === 'busy' ? 'กำลังทำงาน' : 
+                     selectedWasher.Washer_status === 'offline' ? 'ออฟไลน์' : 'ปิดปรับปรุง'}
                   </span>
                 </div>
               </div>

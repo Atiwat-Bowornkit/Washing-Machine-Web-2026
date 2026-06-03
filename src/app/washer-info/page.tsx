@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import '@/components/styles/washer_info.css';
 import { collection, query, where, getDocs, onSnapshot, doc, updateDoc } from 'firebase/firestore';
-import { db } from '../../../lib/firebase';
+import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
 
 export default function WasherInfoPage() {
@@ -133,11 +133,11 @@ export default function WasherInfoPage() {
               <div className="washer-card-header">
                 <div className="washer-name-group">
                   <h3>{washer.Washer_name || 'เครื่องซักผ้า'}</h3>
-                  <p className="washer-id-sub">ID: {washer.id.substring(0, 8)}...</p>
                 </div>
                 <span className={`status-pill ${washer.Washer_status}`}>
                   {washer.Washer_status === 'ready' ? 'พร้อมใช้งาน' : 
-                   washer.Washer_status === 'busy' ? 'กำลังทำงาน' : 'ปิดปรับปรุง'}
+                   washer.Washer_status === 'busy' ? 'กำลังทำงาน' : 
+                   washer.Washer_status === 'offline' ? 'ออฟไลน์' : 'ปิดปรับปรุง'}
                 </span>
               </div>
 
@@ -164,6 +164,13 @@ export default function WasherInfoPage() {
                 <button 
                   className="action-btn btn-secondary"
                   onClick={() => toggleStatus(washer)}
+                  disabled={washer.Washer_status === 'busy' || washer.Washer_status === 'offline'}
+                  style={{ 
+                    opacity: (washer.Washer_status === 'busy' || washer.Washer_status === 'offline') ? 0.5 : 1,
+                    cursor: (washer.Washer_status === 'busy' || washer.Washer_status === 'offline') ? 'not-allowed' : 'pointer'
+                  }}
+                  title={washer.Washer_status === 'busy' ? "ไม่สามารถปิดปรับปรุงได้ขณะเครื่องกำลังทำงาน" : 
+                         washer.Washer_status === 'offline' ? "ไม่สามารถเปลี่ยนสถานะได้ขณะเครื่องออฟไลน์" : ""}
                 >
                   <i className={`fa-solid ${washer.Washer_status === 'maintenance' ? 'fa-play' : 'fa-wrench'}`}></i>
                   {washer.Washer_status === 'maintenance' ? 'เปิดใช้งาน' : 'ปิดปรับปรุง'}

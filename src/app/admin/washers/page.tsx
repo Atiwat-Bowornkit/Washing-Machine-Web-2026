@@ -1,0 +1,266 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import '@/components/styles/report.css';
+import { collection, onSnapshot, doc, addDoc, query, deleteDoc, getDocs, updateDoc } from 'firebase/firestore'; 
+import { db } from '@/lib/firebase';
+
+export default function ManageWashersAdminPage() {
+  const [washers, setWashers] = useState<any[]>([]);
+  const [dorms, setDorms] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingWasher, setEditingWasher] = useState<any | null>(null);
+  
+  // Form State
+  const [formData, setFormData] = useState({
+    Washer_name: '',
+    Washer_type: 'ฝาหน้า',
+    Washer_price: '30',
+    Dormitory_ID: '',
+    Washer_status: 'ready'
+  });
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    // Listen to Washers
+    const unsubscribeWashers = onSnapshot(collection(db, 'WASHER'), (snapshot) => {
+      const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      setWashers(list);
+      setLoading(false);
+    });
+
+    // Fetch Dorms for dropdown
+    const fetchDorms = async () => {
+      const snap = await getDocs(collection(db, 'DORMITORY'));
+      const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      setDorms(list);
+    };
+
+    fetchDorms();
+
+    return () => unsubscribeWashers();
+  }, []);
+
+  const openEditModal = (washer: any) => {
+    setEditingWasher(washer);
+    setFormData({
+      Washer_name: washer.Washer_name || '',
+      Washer_type: washer.Washer_type || 'ฝาหน้า',
+      Washer_price: washer.Washer_price?.toString() || '30',
+      Dormitory_ID: washer.Dormitory_ID || '',
+      Washer_status: washer.Washer_status || 'ready'
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleSaveWasher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.Dormitory_ID) {
+      alert('กรุณาเลือกหอพัก');
+      return;
+    }
+    setIsSubmitting(true);
+
+    try {
+      if (editingWasher) {
+        // Update
+        const washerRef = doc(db, "WASHER", editingWasher.id);
+        await updateDoc(washerRef, {
+          Washer_name: formData.Washer_name,
+          Washer_type: formData.Washer_type,
+          Washer_price: Number(formData.Washer_price),
+          Dormitory_ID: formData.Dormitory_ID,
+          Washer_status: formData.Washer_status
+        });
+        alert('อัปเดตข้อมูลเครื่องซักผ้าสำเร็จ');
+      } else {
+        // Create
+        await addDoc(collection(db, "WASHER"), {
+          Washer_name: formData.Washer_name,
+          Washer_type: formData.Washer_type,
+          Washer_price: Number(formData.Washer_price),
+          Washer_status: 'ready',
+          Dormitory_ID: formData.Dormitory_ID
+        });
+        alert('เพิ่มเครื่องซักผ้าสำเร็จ');
+      }
+      setIsModalOpen(false);
+      setEditingWasher(null);
+      setFormData({ Washer_name: '', Washer_type: 'ฝาหน้า', Washer_price: '30', Dormitory_ID: '', Washer_status: 'ready' });
+    } catch (error) {
+      console.error("Error saving washer:", error);
+      alert('เกิดข้อผิดพลาดในการบันทึกข้อมูล');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteWasher = async (washer: any) => {
+    if (window.confirm(`คุณต้องการลบเครื่องซักผ้า ${washer.Washer_name} ใช่หรือไม่?`)) {
+      try {
+        await deleteDoc(doc(db, 'WASHER', washer.id));
+        alert('ลบข้อมูลสำเร็จ');
+      } catch (error) {
+        console.error("Error deleting washer:", error);
+        alert('เกิดข้อผิดพลาดในการลบข้อมูล');
+      }
+    }
+  };
+
+  const getDormName = (dormId: string) => {
+    const dorm = dorms.find(d => d.id === dormId);
+    return dorm ? dorm.Dormitory_name : 'ไม่พบข้อมูลหอพัก';
+  };
+
+  return (
+    <div className="report-container">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
+        <h1 className="report-title" style={{ margin: 0 }}>จัดการเครื่องซักผ้า (Washers)</h1>
+        <button 
+          onClick={() => { setEditingWasher(null); setIsModalOpen(true); }}
+          style={{ 
+            backgroundColor: '#3b82f6', color: 'white', border: 'none', 
+            padding: '10px 20px', borderRadius: '12px', fontWeight: '700', cursor: 'pointer',
+            display: 'flex', alignItems: 'center', gap: '8px'
+          }}
+        >
+          <i className="fa-solid fa-plus"></i> เพิ่มเครื่องซักผ้าใหม่
+        </button>
+      </div>
+
+      <div className="table-wrapper">
+        <table className="report-table">
+          <thead className="report-thead">
+            <tr>
+              <th className="report-th">ลำดับ</th>
+              <th className="report-th">ชื่อเครื่อง</th>
+              <th className="report-th">ประเภท</th>
+              <th className="report-th">ราคา</th>
+              <th className="report-th">หอพัก</th>
+              <th className="report-th">สถานะ</th>
+              <th className="report-th" style={{ textAlign: 'center' }}>จัดการ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr><td colSpan={7} style={{ textAlign: 'center', padding: '40px' }}>กำลังโหลด...</td></tr>
+            ) : washers.length === 0 ? (
+              <tr><td colSpan={7} style={{ textAlign: 'center', padding: '40px' }}>ยังไม่มีข้อมูลเครื่องซักผ้า</td></tr>
+            ) : (
+              washers.map((washer, index) => (
+                <tr key={washer.id} className="report-tr">
+                  <td className="report-td">{index + 1}</td>
+                  <td className="report-td" style={{ fontWeight: 'bold' }}>{washer.Washer_name}</td>
+                  <td className="report-td">{washer.Washer_type}</td>
+                  <td className="report-td">฿ {washer.Washer_price}</td>
+                  <td className="report-td">{getDormName(washer.Dormitory_ID)}</td>
+                  <td className="report-td">
+                    <span className={`status-pill ${washer.Washer_status}`} style={{ fontSize: '11px', padding: '2px 8px' }}>
+                      {washer.Washer_status}
+                    </span>
+                  </td>
+                  <td className="report-td" style={{ textAlign: 'center', display: 'flex', justifyContent: 'center', gap: '8px' }}>
+                    <button 
+                      onClick={() => openEditModal(washer)}
+                      className="action-icon-btn btn-primary-outline"
+                      style={{ color: '#3b82f6', border: '1px solid #3b82f6', padding: '4px 8px', borderRadius: '6px', background: 'none', cursor: 'pointer' }}
+                    >
+                      <i className="fa-solid fa-pen-to-square"></i>
+                    </button>
+                    <button 
+                      onClick={() => handleDeleteWasher(washer)}
+                      className="action-icon-btn btn-danger-outline"
+                      style={{ color: '#ef4444', border: '1px solid #ef4444', padding: '4px 8px', borderRadius: '6px', background: 'none', cursor: 'pointer' }}
+                    >
+                      <i className="fa-solid fa-trash"></i>
+                    </button>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {isModalOpen && (
+        <div className="modal-overlay" onClick={() => { setIsModalOpen(false); setEditingWasher(null); }}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '500px' }}>
+            <div className="modal-header">
+              <h2>{editingWasher ? 'แก้ไขข้อมูลเครื่องซักผ้า' : 'เพิ่มเครื่องซักผ้าใหม่'}</h2>
+              <button className="close-btn" onClick={() => { setIsModalOpen(false); setEditingWasher(null); }}>×</button>
+            </div>
+            
+            <form onSubmit={handleSaveWasher}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label className="form-label">ชื่อ/หมายเลขเครื่อง</label>
+                  <input 
+                    type="text" required className="form-input"
+                    value={formData.Washer_name} onChange={e => setFormData({...formData, Washer_name: e.target.value})}
+                    placeholder="เช่น เครื่องที่ 1"
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">ติดตั้งที่หอพัก</label>
+                  <select 
+                    required className="form-input"
+                    value={formData.Dormitory_ID} onChange={e => setFormData({...formData, Dormitory_ID: e.target.value})}
+                  >
+                    <option value="">-- เลือกหอพัก --</option>
+                    {dorms.map(dorm => (
+                      <option key={dorm.id} value={dorm.id}>{dorm.Dormitory_name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ display: 'flex', gap: '12px' }}>
+                  <div className="form-group" style={{ flex: 1 }}>
+                    <label className="form-label">ประเภท</label>
+                    <select 
+                      className="form-input"
+                      value={formData.Washer_type} onChange={e => setFormData({...formData, Washer_type: e.target.value})}
+                    >
+                      <option value="ฝาหน้า">ฝาหน้า</option>
+                      <option value="ฝาบน">ฝาบน</option>
+                    </select>
+                  </div>
+                  <div className="form-group" style={{ flex: 1 }}>
+                    <label className="form-label">ราคา (บาท)</label>
+                    <input 
+                      type="number" required className="form-input"
+                      value={formData.Washer_price} onChange={e => setFormData({...formData, Washer_price: e.target.value})}
+                    />
+                  </div>
+                </div>
+                {editingWasher && (
+                  <div className="form-group">
+                    <label className="form-label">สถานะเครื่อง</label>
+                    <select 
+                      className="form-input"
+                      value={formData.Washer_status} onChange={e => setFormData({...formData, Washer_status: e.target.value})}
+                    >
+                      <option value="ready">พร้อมใช้งาน</option>
+                      <option value="busy">กำลังทำงาน</option>
+                      <option value="maintenance">ปิดปรับปรุง</option>
+                      <option value="offline">ออฟไลน์</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div className="modal-footer" style={{ marginTop: '24px', display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+                <button type="button" className="delete-btn-text" onClick={() => { setIsModalOpen(false); setEditingWasher(null); }}>ยกเลิก</button>
+                <button 
+                  type="submit" disabled={isSubmitting}
+                  style={{ backgroundColor: '#3b82f6', color: 'white', border: 'none', padding: '10px 24px', borderRadius: '10px', fontWeight: '700', cursor: 'pointer' }}
+                >
+                  {isSubmitting ? 'กำลังบันทึก...' : (editingWasher ? 'บันทึกการแก้ไข' : 'บันทึกเครื่องซักผ้า')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

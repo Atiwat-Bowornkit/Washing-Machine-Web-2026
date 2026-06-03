@@ -9,8 +9,8 @@
   --bg-main: #f8fafc;
   --card-bg: #ffffff;
   --text-main: #1e293b;
-  --text-muted: #64748b;
-  --border: #e2e8f0;
+  --text-muted: #334155;
+  --border: #cbd5e1;
   --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
   --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
 }
@@ -101,9 +101,16 @@
   padding: 24px;
   box-shadow: var(--shadow);
   border: 1px solid var(--border);
-  height: 520px;
+  min-height: 520px;
   display: flex;
   flex-direction: column;
+}
+
+.chart-container-inner {
+  width: 100%;
+  height: 350px;
+  flex-grow: 1;
+  min-height: 300px;
 }
 
 .chart-header {
@@ -201,6 +208,7 @@
 .indicator-ready { background-color: var(--success); box-shadow: 0 0 8px rgba(16, 185, 129, 0.4); }
 .indicator-busy { background-color: var(--warning); box-shadow: 0 0 8px rgba(245, 158, 11, 0.4); }
 .indicator-maintenance { background-color: var(--danger); box-shadow: 0 0 8px rgba(239, 68, 68, 0.4); }
+.indicator-offline { background-color: #94a3b8; box-shadow: 0 0 8px rgba(148, 163, 184, 0.4); }
 
 .washer-icon-wrapper {
   position: relative;

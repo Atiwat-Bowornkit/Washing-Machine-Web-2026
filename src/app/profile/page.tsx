@@ -3,11 +3,11 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/services/AuthContext";
 import { collection, query, where, getDocs, doc, updateDoc } from "firebase/firestore";
-import { db } from "../../../lib/firebase";
+import { db } from "@/lib/firebase";
 import { updatePasswordUser } from "@/services/auth";
 
 export default function ProfilePage() {
-  const { user, ownerData, loading: authLoading } = useAuth();
+  const { user, ownerData, adminData, isAdmin, loading: authLoading } = useAuth();
   const [dorms, setDorms] = useState<any[]>([]);
   const [loadingExtra, setLoadingExtra] = useState<boolean>(true);
   
@@ -21,26 +21,32 @@ export default function ProfilePage() {
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [formData, setFormData] = useState({
-    Owner_name: "",
-    Owner_tel: "",
-    Owner_address: "",
-    Owner_password: ""
+    name: "",
+    tel: "",
+    address: "",
+    New_password: ""
   });
 
   useEffect(() => {
-    if (ownerData) {
-      setProfile(ownerData);
+    const data = isAdmin ? adminData : ownerData;
+    if (data) {
+      setProfile(data);
       setFormData({
-        Owner_name: ownerData.Owner_name || "",
-        Owner_tel: ownerData.Owner_tel || ownerData.Owner_phone || "",
-        Owner_address: ownerData.Owner_address || "",
-        Owner_password: ownerData.Owner_password || ""
+        name: isAdmin ? data.Admin_name : (data.Owner_name || ""),
+        tel: isAdmin ? (data.Admin_tel || "") : (data.Owner_tel || data.Owner_phone || ""),
+        address: isAdmin ? (data.Admin_address || "") : (data.Owner_address || ""),
+        New_password: ""
       });
     }
-  }, [ownerData]);
+  }, [ownerData, adminData, isAdmin]);
 
   useEffect(() => {
     async function fetchExtraData() {
+      if (isAdmin) {
+        setLoadingExtra(false);
+        return;
+      }
+
       if (ownerData?.id) {
         try {
           const dormsQ = query(collection(db, 'DORMITORY'), where('Owner_ID', '==', ownerData.id));
@@ -61,18 +67,18 @@ export default function ProfilePage() {
     }
 
     fetchExtraData();
-  }, [ownerData?.id, authLoading]);
+  }, [ownerData?.id, authLoading, isAdmin]);
 
   const handleSave = async () => {
-    if (!ownerData?.id || !user) return;
+    const currentData = isAdmin ? adminData : ownerData;
+    if (!currentData?.id || !user) return;
     
     setIsSaving(true);
     try {
-      // 1. Update Password in Firebase Auth if it has changed
-      if (formData.Owner_password && formData.Owner_password !== profile.Owner_password) {
+      // 1. Update Password in Firebase Auth if a new one is provided
+      if (formData.New_password) {
         try {
-          await updatePasswordUser(user, formData.Owner_password);
-          console.log("Firebase Auth password updated successfully");
+          await updatePasswordUser(user, formData.New_password);
         } catch (authError: any) {
           console.error("Auth Password Update Error:", authError);
           if (authError.code === 'auth/requires-recent-login') {
@@ -85,24 +91,27 @@ export default function ProfilePage() {
       }
 
       // 2. Update Data in Firestore
-      const ownerRef = doc(db, "OWNER", ownerData.id);
-      const updateData = {
-        Owner_name: formData.Owner_name,
-        Owner_tel: formData.Owner_tel,
-        Owner_address: formData.Owner_address,
-        Owner_password: formData.Owner_password
+      const docRef = doc(db, isAdmin ? "ADMIN" : "OWNER", currentData.id);
+      const updateData: any = isAdmin ? {
+        Admin_name: formData.name,
+        Admin_tel: formData.tel,
+        Admin_address: formData.address
+      } : {
+        Owner_name: formData.name,
+        Owner_tel: formData.tel,
+        Owner_address: formData.address
       };
       
-      await updateDoc(ownerRef, updateData);
+      await updateDoc(docRef, updateData);
       
-      // Update local profile state immediately for reactivity
       setProfile((prev: any) => ({
         ...prev,
         ...updateData
       }));
       
       setIsEditing(false);
-      alert("บันทึกข้อมูลเรียบร้อยแล้ว (รหัสผ่านสำหรับการเข้าระบบถูกอัปเดตแล้ว)");
+      setFormData(prev => ({ ...prev, New_password: "" }));
+      alert("บันทึกข้อมูลเรียบร้อยแล้ว");
     } catch (error) {
       console.error("Error updating profile:", error);
       alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
@@ -138,6 +147,11 @@ export default function ProfilePage() {
     );
   }
 
+  const displayName = isAdmin ? profile.Admin_name : (profile.Owner_name || "ไม่ระบุชื่อ");
+  const displayEmail = isAdmin ? profile.Admin_email : (profile.Owner_email || user?.email);
+  const displayTel = isAdmin ? profile.Admin_tel : (profile.Owner_tel || profile.Owner_phone);
+  const displayAddress = isAdmin ? profile.Admin_address : profile.Owner_address;
+
   return (
     <div className="bg-slate-50 block py-10 min-h-screen">
       <div className="max-w-2xl mx-auto">
@@ -145,7 +159,7 @@ export default function ProfilePage() {
         {/* Profile avatar - Centered */}
         <div className="flex justify-center mb-6">
           <img 
-            src={user?.photoURL || "https://ui-avatars.com/api/?name=" + (profile.Owner_name || "Owner") + "&background=random&size=160"} 
+            src={user?.photoURL || "https://ui-avatars.com/api/?name=" + (displayName || "User") + "&background=random&size=160"} 
             alt="Profile Avatar"
             className="bg-white border-4 border-white h-40 w-40 rounded-full shadow-lg object-cover" 
           />
@@ -161,20 +175,20 @@ export default function ProfilePage() {
                   <input 
                     type="text"
                     className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-xl font-bold"
-                    value={formData.Owner_name}
-                    onChange={(e) => setFormData({...formData, Owner_name: e.target.value})}
+                    value={formData.name}
+                    onChange={(e) => setFormData({...formData, name: e.target.value})}
                   />
                 </div>
               ) : (
                 <>
-                  <h1 className="text-2xl font-bold text-gray-800 mb-1">{profile.Owner_name || "ไม่ระบุชื่อ"}</h1>
-                  <p className="text-gray-600">{profile.Owner_email || user?.email}</p>
+                  <h1 className="text-2xl font-bold text-gray-800 mb-1">{displayName}</h1>
+                  <p className="text-gray-600">{displayEmail}</p>
                 </>
               )}
             </div>
             <div className="flex flex-col items-end gap-2">
-              <span className="bg-blue-100 text-blue-700 px-3 py-1 rounded-full text-sm font-medium">
-                เจ้าของหอพัก (Owner)
+              <span className={`px-3 py-1 rounded-full text-sm font-medium ${isAdmin ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'}`}>
+                {isAdmin ? 'ผู้ดูแลระบบ (Admin)' : 'เจ้าของหอพัก (Owner)'}
               </span>
               {!isEditing && (
                 <button 
@@ -194,73 +208,76 @@ export default function ProfilePage() {
                 <input 
                   type="text"
                   className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                  value={formData.Owner_tel}
-                  onChange={(e) => setFormData({...formData, Owner_tel: e.target.value})}
+                  value={formData.tel}
+                  onChange={(e) => setFormData({...formData, tel: e.target.value})}
                   placeholder="เช่น 081-234-5678"
                 />
               ) : (
                 <div className="flex flex-row space-x-2 items-center text-gray-700">
                   <i className="fa-solid fa-phone text-blue-500"></i>
-                  <span className="font-medium">{profile.Owner_tel || profile.Owner_phone || "ไม่ระบุเบอร์โทรศัพท์"}</span>
+                  <span className="font-medium">{displayTel || "ไม่ระบุเบอร์โทรศัพท์"}</span>
                 </div>
               )}
             </div>
 
             <div className="flex flex-col gap-2">
-              <label className="text-xs font-semibold text-gray-400 uppercase">รหัสผ่าน</label>
+              <label className="text-xs font-semibold text-gray-400 uppercase">เปลี่ยนรหัสผ่านใหม่</label>
               <div className="relative">
                 {isEditing ? (
                   <input 
                     type={showPassword ? "text" : "password"}
                     className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                    value={formData.Owner_password}
-                    onChange={(e) => setFormData({...formData, Owner_password: e.target.value})}
+                    value={formData.New_password}
+                    onChange={(e) => setFormData({...formData, New_password: e.target.value})}
+                    placeholder="ปล่อยว่างหากไม่ต้องการเปลี่ยน"
                   />
                 ) : (
                   <div className="flex items-center gap-2 text-gray-700">
                     <i className="fa-solid fa-key text-blue-500"></i>
-                    <span className="font-medium font-mono">
-                      {showPassword ? (profile.Owner_password || "••••••") : "••••••"}
-                    </span>
+                    <span className="font-medium font-mono">••••••••</span>
                   </div>
                 )}
-                <button 
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                >
-                  <i className={`fa-solid ${showPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
-                </button>
+                {isEditing && (
+                  <button 
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                  >
+                    <i className={`fa-solid ${showPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                  </button>
+                )}
               </div>
             </div>
           </div>
 
-          <div className="pt-6 flex gap-12 border-t border-gray-100 pb-6">
-            <div className="flex flex-col">
-              <span className="font-bold text-gray-800 text-xl">{dorms.length}</span>
-              <span className="text-sm text-gray-500 font-medium">หอพักทั้งหมด</span>
-            </div>
-            <div className="flex flex-col">
-              <div className="flex items-center gap-2">
-                <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                <span className="font-bold text-gray-800 text-xl">Active</span>
+          {!isAdmin && (
+            <div className="pt-6 flex gap-12 border-t border-gray-100 pb-6">
+              <div className="flex flex-col">
+                <span className="font-bold text-gray-800 text-xl">{dorms.length}</span>
+                <span className="text-sm text-gray-500 font-medium">หอพักทั้งหมด</span>
               </div>
-              <span className="text-sm text-gray-500 font-medium">สถานะบัญชี</span>
+              <div className="flex flex-col">
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                  <span className="font-bold text-gray-800 text-xl">Active</span>
+                </div>
+                <span className="text-sm text-gray-500 font-medium">สถานะบัญชี</span>
+              </div>
             </div>
-          </div>
+          )}
           
           <div className="py-6 border-t border-gray-100">
-            <h2 className="text-lg font-semibold text-gray-800 mb-3">ที่อยู่ของเจ้าของ / ข้อมูลเพิ่มเติม</h2>
+            <h2 className="text-lg font-semibold text-gray-800 mb-3">ที่อยู่ / ข้อมูลเพิ่มเติม</h2>
             {isEditing ? (
               <textarea 
                 className="w-full p-4 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none min-h-[100px] text-gray-700"
-                value={formData.Owner_address}
-                onChange={(e) => setFormData({...formData, Owner_address: e.target.value})}
+                value={formData.address}
+                onChange={(e) => setFormData({...formData, address: e.target.value})}
                 placeholder="ระบุที่อยู่หรือข้อมูลติดต่อเพิ่มเติม..."
               />
             ) : (
               <div className="text-gray-600 leading-relaxed bg-gray-50 p-4 rounded-xl border border-gray-100 min-h-[80px]">
-                {profile.Owner_address || "ไม่มีข้อมูลที่อยู่"}
+                {displayAddress || "ไม่มีข้อมูลที่อยู่"}
               </div>
             )}
           </div>
@@ -277,11 +294,12 @@ export default function ProfilePage() {
               <button 
                 onClick={() => {
                   setIsEditing(false);
+                  const data = isAdmin ? adminData : ownerData;
                   setFormData({
-                    Owner_name: profile.Owner_name || "",
-                    Owner_tel: profile.Owner_tel || profile.Owner_phone || "",
-                    Owner_address: profile.Owner_address || "",
-                    Owner_password: profile.Owner_password || ""
+                    name: isAdmin ? data.Admin_name : data.Owner_name || "",
+                    tel: isAdmin ? (data.Admin_tel || "") : (data.Owner_tel || data.Owner_phone || ""),
+                    address: isAdmin ? (data.Admin_address || "") : (data.Owner_address || ""),
+                    New_password: ""
                   });
                 }}
                 disabled={isSaving}
@@ -293,31 +311,33 @@ export default function ProfilePage() {
           )}
         </div>
 
-        {/* Owned Dormitories Section */}
-        <div className="bg-white border border-gray-200 rounded-xl p-8 flex flex-col shadow-sm">
-          <h2 className="text-xl font-bold text-gray-800 mb-6 flex items-center gap-2">
-            <i className="fa-solid fa-building text-blue-500"></i>
-            ข้อมูลหอพักที่ดูแล
-          </h2>
-          
-          {dorms.length === 0 ? (
-            <div className="text-center py-10 text-gray-500 bg-gray-50 rounded-xl border border-dashed border-gray-300">
-              ยังไม่มีข้อมูลหอพักในระบบ
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4">
-              {dorms.map((dorm) => (
-                <div key={dorm.id} className="p-5 bg-slate-50 rounded-xl border border-slate-100 hover:border-blue-200 transition-colors">
-                  <h3 className="font-bold text-gray-800 text-lg mb-2">{dorm.Dormitory_name}</h3>
-                  <div className="flex items-start gap-2 text-gray-600 text-sm">
-                    <i className="fa-solid fa-location-dot mt-1 text-blue-500"></i>
-                    <p className="leading-relaxed">{dorm.Dormitory_address || "ไม่มีข้อมูลที่อยู่"}</p>
+        {/* Owned Dormitories Section - Only for Owner */}
+        {!isAdmin && (
+          <div className="bg-white border border-gray-200 rounded-xl p-8 flex flex-col shadow-sm">
+            <h2 className="text-xl font-bold text-gray-800 mb-6 flex items-center gap-2">
+              <i className="fa-solid fa-building text-blue-500"></i>
+              ข้อมูลหอพักที่ดูแล
+            </h2>
+            
+            {dorms.length === 0 ? (
+              <div className="text-center py-10 text-gray-500 bg-gray-50 rounded-xl border border-dashed border-gray-300">
+                ยังไม่มีข้อมูลหอพักในระบบ
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4">
+                {dorms.map((dorm) => (
+                  <div key={dorm.id} className="p-5 bg-slate-50 rounded-xl border border-slate-100 hover:border-blue-200 transition-colors">
+                    <h3 className="font-bold text-gray-800 text-lg mb-2">{dorm.Dormitory_name}</h3>
+                    <div className="flex items-start gap-2 text-gray-600 text-sm">
+                      <i className="fa-solid fa-location-dot mt-1 text-blue-500"></i>
+                      <p className="leading-relaxed">{dorm.Dormitory_address || "ไม่มีข้อมูลที่อยู่"}</p>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
       </div>
     </div>

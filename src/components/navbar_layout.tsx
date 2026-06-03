@@ -1,13 +1,20 @@
+'use client';
+
 import Link from 'next/link';
 import './styles/Navbar.css';
 import { logoutUser } from '@/services/auth';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '@/services/AuthContext';
+import React from 'react';
 
-export default function NavbarLayout({ children }) {
+interface NavbarLayoutProps {
+  children: React.ReactNode;
+}
+
+export default function NavbarLayout({ children }: NavbarLayoutProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, ownerData } = useAuth();
+  const { user, ownerData, adminData, isAdmin } = useAuth();
 
   const handleLogout = async () => {
     if (window.confirm("คุณต้องการออกจากระบบใช่หรือไม่?")) {
@@ -21,13 +28,25 @@ export default function NavbarLayout({ children }) {
     }
   };
 
-  const menuItems = [
+  const ownerMenuItems = [
     { name: 'Dashboard', path: '/dashboard', icon: 'fa-chart-pie' },
-    { name: 'Report', path: '/Report_', icon: 'fa-circle-exclamation' },
+    { name: 'Report', path: '/report', icon: 'fa-circle-exclamation' },
     { name: 'History Usage', path: '/history_usage', icon: 'fa-history' },
     { name: 'Washer Info', path: '/washer-info', icon: 'fa-screwdriver-wrench' },
     { name: 'Profile', path: '/profile', icon: 'fa-user' },
   ];
+
+  const adminMenuItems = [
+    { name: 'Admin Home', path: '/admin/dashboard', icon: 'fa-gauge-high' },
+    { name: 'Manage Admins', path: '/admin/admins', icon: 'fa-user-shield' },
+    { name: 'Manage Owners', path: '/admin/owners', icon: 'fa-users' },
+    { name: 'Manage Dorms', path: '/admin/dorms', icon: 'fa-building' },
+    { name: 'Manage Washers', path: '/admin/washers', icon: 'fa-soap' },
+    { name: 'Profile', path: '/profile', icon: 'fa-user' },
+  ];
+
+  const menuItems = isAdmin ? adminMenuItems : ownerMenuItems;
+  const displayName = isAdmin ? (adminData?.Admin_name || "Admin") : (ownerData?.Owner_name || "Owner");
 
   return (
     <div className="layoutContainer">
@@ -37,7 +56,7 @@ export default function NavbarLayout({ children }) {
         <div className="logoArea">
           <div className="logoText">
             <i className="fa-solid fa-water" style={{color: '#3b82f6'}}></i>
-            <span>OWNER</span>
+            <span>{isAdmin ? 'ADMIN' : 'OWNER'}</span>
           </div>
         </div>
 
@@ -66,9 +85,12 @@ export default function NavbarLayout({ children }) {
         {/* แถบเมนูด้านบน (Top Navbar) */}
         <header className="topNavbar">
           <div className="navIcons">
+            <span style={{ marginRight: '12px', fontSize: '14px', fontWeight: '600', color: '#64748b' }}>
+              {displayName}
+            </span>
             <Link href="/profile" className="nav-profile-link">
               <img 
-                src={user?.photoURL || "https://ui-avatars.com/api/?name=" + (ownerData?.Owner_name || "Owner") + "&background=random&size=40"} 
+                src={user?.photoURL || "https://ui-avatars.com/api/?name=" + displayName + "&background=random&size=40"} 
                 alt="Profile"
                 className="nav-avatar"
               />

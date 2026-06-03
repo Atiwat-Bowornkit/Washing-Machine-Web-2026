@@ -36,11 +36,17 @@
 .search-input {
     padding: 10px 16px;
     border-radius: 8px;
-    border: 1px solid #e2e8f0;
+    border: 1px solid #cbd5e1;
     font-size: 14px;
     width: 250px;
     outline: none;
     transition: border-color 0.2s;
+    color: #0f172a;
+}
+
+.search-input::placeholder {
+    color: #475569;;
+    opacity: 1;
 }
 
 .search-input:focus {
@@ -60,15 +66,15 @@
 .history-table th {
     padding: 16px;
     border-bottom: 2px solid #f1f5f9;
-    color: #64748b;
+    color: #334155;
     font-size: 14px;
-    font-weight: 600;
+    font-weight: 700;
 }
 
 .history-table td {
     padding: 16px;
     border-bottom: 1px solid #f1f5f9;
-    color: #1e293b;
+    color: #0f172a;
     font-size: 14px;
 }
 
@@ -78,12 +84,13 @@
 
 .price-tag {
     font-weight: 700;
-    color: #10b981;
+    color: #059669;
 }
 
 .timestamp-cell {
-    color: #64748b;
+    color: #475569;
     font-size: 13px;
+    font-weight: 500;
 }
 
 .status-badge {

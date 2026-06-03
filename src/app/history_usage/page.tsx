@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import '@/components/styles/history_usage.css';
 import { collection, query, where, getDocs, doc, getDoc, onSnapshot } from 'firebase/firestore';
-import { db } from '../../../lib/firebase';
+import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
 
 export default function HistoryUsagePage() {
@@ -43,42 +43,50 @@ export default function HistoryUsagePage() {
           return;
         }
 
-        // 3. ติดตาม USAGE_HISTORY โดยใช้ Washer_ID (เนื่องจากใน USAGE_HISTORY อาจไม่มีฟิลด์ Dormitory_ID)
+        // 3. ติดตาม USAGE_HISTORY โดยใช้ Washer_ID
         // หมายเหตุ: Firestore 'in' query รองรับได้สูงสุด 30 รายการ
         const usageQ = query(
           collection(db, 'USAGE_HISTORY'),
           where('Washer_ID', 'in', washerIds.slice(0, 30)) 
         );
 
+        // ใช้ Cache นอก onSnapshot เพื่อให้จำข้อมูลผู้ใช้ข้ามการอัปเดตได้
+        const userCache = new Map<string, string>();
+
         unsubscribe = onSnapshot(usageQ, async (snapshot) => {
-          const userCache = new Map();
+          const docs = snapshot.docs;
+          
+          // รวบรวม User_ID ทั้งหมดที่ยังไม่มีใน Cache
+          const missingUserIds = Array.from(new Set(
+            docs.map(d => d.data().User_ID).filter(id => id && !userCache.has(id))
+          )) as string[];
 
-          const historyData = await Promise.all(snapshot.docs.map(async (document) => {
-            const data = document.data();
-            
-            let washerName = washerNameMap.get(data.Washer_ID) || "ไม่ระบุเครื่อง";
-            let userName = "General User";
-
-            // ดึงชื่อผู้ใช้ (ถ้ามี User_ID)
-            if (data.User_ID) {
-              if (!userCache.has(data.User_ID)) {
-                const userSnap = await getDoc(doc(db, 'USER', data.User_ID));
-                userCache.set(data.User_ID, userSnap.exists() ? userSnap.data().User_name : "User Not Found");
+          // ดึงข้อมูลผู้ใช้ที่ขาดหายไปแบบขนาน
+          if (missingUserIds.length > 0) {
+            await Promise.all(missingUserIds.map(async (uid) => {
+              try {
+                const userSnap = await getDoc(doc(db, 'USER', uid));
+                userCache.set(uid, userSnap.exists() ? userSnap.data().User_name : "User Not Found");
+              } catch (err) {
+                console.error("Error fetching user:", uid, err);
+                userCache.set(uid, "Error Loading User");
               }
-              userName = userCache.get(data.User_ID);
-            }
+            }));
+          }
 
+          const historyData = docs.map((document) => {
+            const data = document.data();
             return {
               id: document.id,
-              washerName,
-              userName,
+              washerName: washerNameMap.get(data.Washer_ID) || "ไม่ระบุเครื่อง",
+              userName: data.User_ID ? (userCache.get(data.User_ID) || "Loading...") : "General User",
               price: data.UsageHistory_price || 0,
               timestamp: data.UsageHistory_timestamp?.toDate() || new Date(),
               status: 'Completed'
             };
-          }));
+          });
 
-          // เรียงลำดับตามเวลาล่าสุด
+          // Sort by latest first
           historyData.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
 
           setHistory(historyData);

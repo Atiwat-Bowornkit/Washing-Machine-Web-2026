@@ -15,8 +15,14 @@ const firebaseConfig = {
 // ตรวจสอบว่ามีการ Initialize แอปไปแล้วหรือยัง เพื่อป้องกัน Error ตอนที่ Next.js ทำ Hot Reload
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
+// สร้างแอปชุดที่สองสำหรับจัดการผู้ใช้โดย Admin (ป้องกันการหลุดจากระบบของ Admin เอง)
+const secondaryApp = !getApps().find(a => a.name === 'secondary') 
+  ? initializeApp(firebaseConfig, 'secondary') 
+  : getApp('secondary');
+
 // สร้าง Instance ของบริการต่างๆ ที่ต้องการใช้
 const auth = getAuth(app);
+const secondaryAuth = getAuth(secondaryApp);
 const db = getFirestore(app);
 
-export { app, auth, db };
+export { app, auth, db, secondaryAuth };

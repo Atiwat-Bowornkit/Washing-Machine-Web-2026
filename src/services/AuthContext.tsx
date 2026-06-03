@@ -2,51 +2,73 @@
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { auth } from '../../lib/firebase';
+import { auth } from '@/lib/firebase';
 import { useRouter, usePathname } from 'next/navigation';
 
 interface AuthContextType {
   user: User | null;
   ownerData: any | null;
+  adminData: any | null;
   loading: boolean;
+  isAdmin: boolean;
+  isOwner: boolean;
 }
 
-const AuthContext = createContext<AuthContextType>({ user: null, ownerData: null, loading: true });
+const AuthContext = createContext<AuthContextType>({ 
+  user: null, 
+  ownerData: null, 
+  adminData: null,
+  loading: true,
+  isAdmin: false,
+  isOwner: false
+});
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [ownerData, setOwnerData] = useState<any | null>(null);
+  const [adminData, setAdminData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
   const pathname = usePathname();
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      setLoading(true);
       if (firebaseUser) {
         setUser(firebaseUser);
+        const userEmail = firebaseUser.email?.trim();
         
         try {
-          const { db } = await import('../../lib/firebase');
+          const { db } = await import('@/lib/firebase');
           const { collection, query, where, getDocs } = await import('firebase/firestore');
           
-          const q = query(collection(db, "OWNER"), where("Owner_email", "==", firebaseUser.email));
-          const querySnapshot = await getDocs(q);
+          // 1. Check if Owner
+          const qOwner = query(collection(db, "OWNER"), where("Owner_email", "==", userEmail));
+          const ownerSnap = await getDocs(qOwner);
           
-          if (!querySnapshot.empty) {
-            const doc = querySnapshot.docs[0];
-            console.log("Found Owner Document:", doc.id, doc.data());
+          if (!ownerSnap.empty) {
+            const doc = ownerSnap.docs[0];
             setOwnerData({ id: doc.id, ...doc.data() });
+            setAdminData(null);
           } else {
-            console.error(`No owner found for this email: ${firebaseUser.email}`);
             setOwnerData(null);
+            // 2. Check if Admin
+            const qAdmin = query(collection(db, "ADMIN"), where("Admin_email", "==", userEmail));
+            const adminSnap = await getDocs(qAdmin);
+            if (!adminSnap.empty) {
+              const doc = adminSnap.docs[0];
+              setAdminData({ id: doc.id, ...doc.data() });
+            } else {
+              setAdminData(null);
+            }
           }
         } catch (error) {
-          console.error("Error fetching owner data:", error);
-          setOwnerData(null);
+          console.error("Error fetching user role data:", error);
         }
       } else {
         setUser(null);
         setOwnerData(null);
+        setAdminData(null);
       }
       setLoading(false);
     });
@@ -57,15 +79,37 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     if (loading) return;
 
-    if (!user && pathname !== '/login') {
-      router.push('/login');
-    } else if (user && ownerData && pathname === '/login') {
-      router.push('/dashboard');
+    const publicPaths = ['/login', '/forget-password', '/admin/login'];
+    const isPublicPage = publicPaths.includes(pathname);
+    const isAdminPath = pathname.startsWith('/admin');
+
+    if (!user) {
+      if (!isPublicPage) {
+        router.push('/login');
+      }
+    } else {
+      // Logic for logged in users
+      if (isPublicPage) {
+        if (adminData) {
+          router.push('/admin/dashboard');
+        } else {
+          router.push('/dashboard');
+        }
+      } else if (isAdminPath && !adminData) {
+        // Owner trying to access admin pages
+        router.push('/dashboard');
+      } else if (!isAdminPath && adminData && pathname !== '/profile') {
+        // Admin trying to access owner pages
+        router.push('/admin/dashboard');
+      }
     }
-  }, [user, ownerData, loading, pathname, router]);
+  }, [user, loading, pathname, router, adminData, ownerData]);
+
+  const isAdmin = !!adminData;
+  const isOwner = !!ownerData;
 
   return (
-    <AuthContext.Provider value={{ user, ownerData, loading }}>
+    <AuthContext.Provider value={{ user, ownerData, adminData, loading, isAdmin, isOwner }}>
       {children}
     </AuthContext.Provider>
   );
