@@ -17,14 +17,17 @@ export default function NavbarLayout({ children }: NavbarLayoutProps) {
   const { user, ownerData, adminData, isAdmin } = useAuth();
 
   const handleLogout = async () => {
-    if (window.confirm("คุณต้องการออกจากระบบใช่หรือไม่?")) {
-      try {
-        await logoutUser();
-        router.push('/login');
-      } catch (error) {
-        console.error("Logout Error:", error);
-        alert("เกิดข้อผิดพลาดในการออกจากระบบ");
-      }
+    const confirmLogout = window.confirm("คุณต้องการออกจากระบบใช่หรือไม่?");
+    if (!confirmLogout) return;
+
+    try {
+      console.log("Attempting to sign out...");
+      await logoutUser();
+      console.log("Sign out successful");
+      // ไม่ต้อง router.push เอง เพราะ AuthContext จะตรวจพบว่า user เป็น null แล้วพาไปหน้า /login ให้อัตโนมัติ
+    } catch (error) {
+      console.error("Logout Error:", error);
+      alert("เกิดข้อผิดพลาดในการออกจากระบบ: " + (error instanceof Error ? error.message : "ไม่ทราบสาเหตุ"));
     }
   };
 
@@ -37,12 +40,8 @@ export default function NavbarLayout({ children }: NavbarLayoutProps) {
   ];
 
   const adminMenuItems = [
-    { name: 'Admin Home', path: '/admin/dashboard', icon: 'fa-gauge-high' },
+    { name: 'Admin Dashboard', path: '/admin/dashboard', icon: 'fa-gauge-high' },
     { name: 'Manage Admins', path: '/admin/admins', icon: 'fa-user-shield' },
-    { name: 'Manage Owners', path: '/admin/owners', icon: 'fa-users' },
-    { name: 'Manage Dorms', path: '/admin/dorms', icon: 'fa-building' },
-    { name: 'Manage Washers', path: '/admin/washers', icon: 'fa-soap' },
-    { name: 'Profile', path: '/profile', icon: 'fa-user' },
   ];
 
   const menuItems = isAdmin ? adminMenuItems : ownerMenuItems;

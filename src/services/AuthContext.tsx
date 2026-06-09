@@ -2,7 +2,8 @@
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
+import { collection, query, where, getDocs } from 'firebase/firestore';
 import { useRouter, usePathname } from 'next/navigation';
 
 interface AuthContextType {
@@ -38,18 +39,20 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         setUser(firebaseUser);
         const userEmail = firebaseUser.email?.trim();
         
+        // Set a simple cookie for middleware to know the user is authenticated
+        document.cookie = `isLoggedIn=true; path=/; max-age=${60 * 60 * 24 * 7}`; // 1 week
+
         try {
-          const { db } = await import('@/lib/firebase');
-          const { collection, query, where, getDocs } = await import('firebase/firestore');
-          
           // 1. Check if Owner
           const qOwner = query(collection(db, "OWNER"), where("Owner_email", "==", userEmail));
           const ownerSnap = await getDocs(qOwner);
           
           if (!ownerSnap.empty) {
             const doc = ownerSnap.docs[0];
-            setOwnerData({ id: doc.id, ...doc.data() });
+            const data = { id: doc.id, ...doc.data() };
+            setOwnerData(data);
             setAdminData(null);
+            document.cookie = `userRole=owner; path=/; max-age=${60 * 60 * 24 * 7}`;
           } else {
             setOwnerData(null);
             // 2. Check if Admin
@@ -57,9 +60,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             const adminSnap = await getDocs(qAdmin);
             if (!adminSnap.empty) {
               const doc = adminSnap.docs[0];
-              setAdminData({ id: doc.id, ...doc.data() });
+              const data = { id: doc.id, ...doc.data() };
+              setAdminData(data);
+              document.cookie = `userRole=admin; path=/; max-age=${60 * 60 * 24 * 7}`;
             } else {
               setAdminData(null);
+              document.cookie = `userRole=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;`;
             }
           }
         } catch (error) {
@@ -69,6 +75,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         setUser(null);
         setOwnerData(null);
         setAdminData(null);
+        // Clear all session cookies
+        document.cookie = "isLoggedIn=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
+        document.cookie = "userRole=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
+        console.log("Auth session cleared");
       }
       setLoading(false);
     });
@@ -88,7 +98,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         router.push('/login');
       }
     } else {
-      // Logic for logged in users
       if (isPublicPage) {
         if (adminData) {
           router.push('/admin/dashboard');
@@ -96,10 +105,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           router.push('/dashboard');
         }
       } else if (isAdminPath && !adminData) {
-        // Owner trying to access admin pages
         router.push('/dashboard');
-      } else if (!isAdminPath && adminData && pathname !== '/profile') {
-        // Admin trying to access owner pages
+      } else if (!isAdminPath && adminData && pathname !== '/profile' && pathname !== '/admin/login') {
         router.push('/admin/dashboard');
       }
     }

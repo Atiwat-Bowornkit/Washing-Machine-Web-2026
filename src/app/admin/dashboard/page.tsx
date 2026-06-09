@@ -2,26 +2,45 @@
 
 import React, { useState, useEffect } from 'react';
 import '@/components/styles/dashboard.css';
-import { collection, getDocs, query, limit, orderBy } from 'firebase/firestore';
+import '@/components/styles/report.css'; 
+import { collection, getDocs, query, where, doc, updateDoc, deleteDoc, onSnapshot, addDoc, setDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
+import { adminCreateAccount } from '@/services/auth';
+
+type ViewLevel = 'owners' | 'dorms' | 'washers';
 
 export default function AdminDashboardPage() {
   const { adminData } = useAuth();
-  const [stats, setStats] = useState({
-    totalOwners: 0,
-    totalDorms: 0,
-    totalWashers: 0
-  });
+  const [stats, setStats] = useState({ totalOwners: 0, totalDorms: 0, totalWashers: 0 });
   const [loading, setLoading] = useState(true);
+  
+  // Navigation State
+  const [viewLevel, setViewLevel] = useState<ViewLevel>('owners');
+  const [selectedOwner, setSelectedOwner] = useState<any>(null);
+  const [selectedDorm, setSelectedDorm] = useState<any>(null);
+  
+  // Data State
+  const [owners, setOwners] = useState<any[]>([]);
+  const [dorms, setDorms] = useState<any[]>([]);
+  const [washers, setWashers] = useState<any[]>([]);
+  const [dataLoading, setDataLoading] = useState(false);
 
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<'add' | 'edit'>('add');
+  const [editType, setEditType] = useState<ViewLevel | null>(null);
+  const [editItem, setEditItem] = useState<any>(null);
+  const [formData, setFormData] = useState<any>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Stats Fetch
   useEffect(() => {
     const fetchStats = async () => {
       try {
         const ownersSnap = await getDocs(collection(db, 'OWNER'));
         const dormsSnap = await getDocs(collection(db, 'DORMITORY'));
         const washersSnap = await getDocs(collection(db, 'WASHER'));
-
         setStats({
           totalOwners: ownersSnap.size,
           totalDorms: dormsSnap.size,
@@ -33,78 +52,396 @@ export default function AdminDashboardPage() {
         setLoading(false);
       }
     };
-
     fetchStats();
-  }, []);
+  }, [viewLevel]);
+
+  // Data Fetching
+  useEffect(() => {
+    if (loading || !adminData) return;
+
+    setDataLoading(true);
+    let unsubscribe = () => {};
+
+    if (viewLevel === 'owners') {
+      unsubscribe = onSnapshot(collection(db, 'OWNER'), (snapshot) => {
+        setOwners(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        setDataLoading(false);
+      });
+    } else if (viewLevel === 'dorms' && selectedOwner) {
+      const q = query(collection(db, 'DORMITORY'), where('Owner_ID', '==', selectedOwner.id));
+      unsubscribe = onSnapshot(q, (snapshot) => {
+        setDorms(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        setDataLoading(false);
+      });
+    } else if (viewLevel === 'washers' && selectedDorm) {
+      const q = query(collection(db, 'WASHER'), where('Dormitory_ID', '==', selectedDorm.id));
+      unsubscribe = onSnapshot(q, (snapshot) => {
+        setWashers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        setDataLoading(false);
+      });
+    }
+
+    return () => unsubscribe();
+  }, [viewLevel, selectedOwner, selectedDorm, loading, adminData]);
+
+  // Actions
+  const handleOwnerClick = (owner: any) => { setSelectedOwner(owner); setViewLevel('dorms'); };
+  const handleDormClick = (dorm: any) => { setSelectedDorm(dorm); setViewLevel('washers'); };
+  const navigateBack = (level: ViewLevel) => {
+    if (level === 'owners') { setSelectedOwner(null); setSelectedDorm(null); }
+    else if (level === 'dorms') { setSelectedDorm(null); }
+    setViewLevel(level);
+  };
+
+  // CRUD Functions
+  const openAddModal = () => {
+    setModalMode('add');
+    setEditType(viewLevel);
+    if (viewLevel === 'owners') {
+      setFormData({ name: '', email: '', password: '', tel: '', address: '' });
+    } else if (viewLevel === 'dorms') {
+      setFormData({ name: '', address: '' });
+    } else if (viewLevel === 'washers') {
+      setFormData({ name: '', type: 'ฝาหน้า', price: '30', status: 'ready' });
+    }
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (item: any, type: ViewLevel) => {
+    setModalMode('edit');
+    setEditItem(item);
+    setEditType(type);
+    if (type === 'owners') {
+      setFormData({ name: item.Owner_name, tel: item.Owner_tel || '', address: item.Owner_address || '' });
+    } else if (type === 'dorms') {
+      setFormData({ name: item.Dormitory_name, address: item.Dormitory_address || '' });
+    } else if (type === 'washers') {
+      setFormData({ name: item.Washer_name, type: item.Washer_type, price: item.Washer_price, status: item.Washer_status });
+    }
+    setIsModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    try {
+      if (modalMode === 'edit') {
+        if (editType === 'owners') {
+          await updateDoc(doc(db, "OWNER", editItem.id), {
+            Owner_name: formData.name, Owner_tel: formData.tel, Owner_address: formData.address
+          });
+        } else if (editType === 'dorms') {
+          await updateDoc(doc(db, "DORMITORY", editItem.id), {
+            Dormitory_name: formData.name, Dormitory_address: formData.address
+          });
+        } else if (editType === 'washers') {
+          await updateDoc(doc(db, "WASHER", editItem.id), {
+            Washer_name: formData.name, Washer_type: formData.type, 
+            Washer_price: Number(formData.price), Washer_status: formData.status
+          });
+        }
+        alert('บันทึกการแก้ไขสำเร็จ');
+      } else {
+        if (editType === 'owners') {
+          const user = await adminCreateAccount(formData.email, formData.password, formData.name);
+          await setDoc(doc(db, "OWNER", user.uid), {
+            Owner_ID: user.uid,
+            Owner_name: formData.name,
+            Owner_email: formData.email,
+            Owner_tel: formData.tel,
+            Owner_address: formData.address
+          });
+        } else if (editType === 'dorms') {
+          await addDoc(collection(db, "DORMITORY"), {
+            Dormitory_name: formData.name,
+            Dormitory_address: formData.address,
+            Owner_ID: selectedOwner.id
+          });
+        } else if (editType === 'washers') {
+          await addDoc(collection(db, "WASHER"), {
+            Washer_name: formData.name,
+            Washer_type: formData.type,
+            Washer_price: Number(formData.price),
+            Washer_status: 'ready',
+            Dormitory_ID: selectedDorm.id
+          });
+        }
+        alert('เพิ่มข้อมูลสำเร็จ');
+      }
+      setIsModalOpen(false);
+    } catch (error: any) {
+      console.error("Error saving:", error);
+      alert('เกิดข้อผิดพลาด: ' + (error.message || 'ไม่สามารถดำเนินการได้'));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDelete = async (item: any, type: ViewLevel) => {
+    const confirmMsg = type === 'owners' ? `ลบเจ้าของ ${item.Owner_name}?` : 
+                       type === 'dorms' ? `ลบหอพัก ${item.Dormitory_name}?` : `ลบเครื่อง ${item.Washer_name}?`;
+    if (window.confirm(confirmMsg)) {
+      try {
+        const collectionName = type === 'owners' ? 'OWNER' : type === 'dorms' ? 'DORMITORY' : 'WASHER';
+        await deleteDoc(doc(db, collectionName, item.id));
+        alert('ลบข้อมูลสำเร็จ');
+      } catch (error) {
+        console.error("Error deleting:", error);
+        alert('เกิดข้อผิดพลาดในการลบ');
+      }
+    }
+  };
 
   return (
     <div className="dashboard-wrapper">
       <div className="stats-grid">
-        <div className="stat-card">
+        <div className="stat-card" onClick={() => navigateBack('owners')} style={{ cursor: 'pointer' }}>
           <div className="stat-header">
-            <span className="stat-title">เจ้าของหอพักทั้งหมด</span>
-            <div className="stat-icon" style={{ backgroundColor: '#dbeafe', color: '#2563eb' }}>
-              <i className="fa-solid fa-users"></i>
-            </div>
+            <span className="stat-title">เจ้าของหอพัก</span>
+            <div className="stat-icon" style={{ backgroundColor: '#dbeafe', color: '#2563eb' }}><i className="fa-solid fa-users"></i></div>
           </div>
           <p className="stat-value">{stats.totalOwners}</p>
-          <div className="stat-footer">
-            <span>จำนวนบัญชี Owner ในระบบ</span>
-          </div>
         </div>
-
         <div className="stat-card">
           <div className="stat-header">
-            <span className="stat-title">หอพักทั้งหมด</span>
-            <div className="stat-icon" style={{ backgroundColor: '#fef3c7', color: '#d97706' }}>
-              <i className="fa-solid fa-building"></i>
-            </div>
+            <span className="stat-title">หอพักรวม</span>
+            <div className="stat-icon" style={{ backgroundColor: '#fef3c7', color: '#d97706' }}><i className="fa-solid fa-building"></i></div>
           </div>
           <p className="stat-value">{stats.totalDorms}</p>
-          <div className="stat-footer">
-            <span>จำนวนหอพักที่ลงทะเบียน</span>
-          </div>
         </div>
-
         <div className="stat-card">
           <div className="stat-header">
-            <span className="stat-title">เครื่องซักผ้าทั้งหมด</span>
-            <div className="stat-icon" style={{ backgroundColor: '#dcfce7', color: '#16a34a' }}>
-              <i className="fa-solid fa-soap"></i>
-            </div>
+            <span className="stat-title">เครื่องซักผ้ารวม</span>
+            <div className="stat-icon" style={{ backgroundColor: '#dcfce7', color: '#16a34a' }}><i className="fa-solid fa-soap"></i></div>
           </div>
           <p className="stat-value">{stats.totalWashers}</p>
-          <div className="stat-footer">
-            <span>เครื่องซักผ้าทุกหอพักรวมกัน</span>
-          </div>
         </div>
       </div>
 
       <div className="content-grid" style={{ gridTemplateColumns: '1fr' }}>
         <div className="chart-card-new" style={{ padding: '24px' }}>
-          <h2 style={{ fontSize: '20px', fontWeight: '700', marginBottom: '16px' }}>ยินดีต้อนรับคุณ {adminData?.Admin_name}</h2>
-          <p style={{ color: '#64748b' }}>
-            คุณอยู่ในส่วนของผู้ดูแลระบบ (Admin) คุณสามารถจัดการข้อมูลพื้นฐานของระบบได้จากเมนูด้านซ้าย
-          </p>
-          <div style={{ marginTop: '32px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '20px' }}>
-            <div style={{ padding: '20px', borderRadius: '16px', border: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
-              <h3 style={{ fontWeight: '700', marginBottom: '8px' }}>จัดการเจ้าของหอพัก</h3>
-              <p style={{ fontSize: '14px', color: '#64748b', marginBottom: '16px' }}>เพิ่ม ลบ หรือแก้ไขข้อมูลบัญชีผู้ใช้ระดับ Owner</p>
-              <a href="/admin/owners" style={{ color: '#3b82f6', fontWeight: '600', textDecoration: 'none' }}>ไปที่หน้าจัดการ &rarr;</a>
+          
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+              {viewLevel !== 'owners' && (
+                <button 
+                  onClick={() => navigateBack(viewLevel === 'washers' ? 'dorms' : 'owners')}
+                  style={{ 
+                    display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 14px', 
+                    backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '10px',
+                    color: '#475569', cursor: 'pointer', fontSize: '14px', fontWeight: '600',
+                    boxShadow: '0 1px 2px rgba(0,0,0,0.05)', transition: 'all 0.2s'
+                  }}
+                >
+                  <i className="fa-solid fa-chevron-left"></i> ย้อนกลับ
+                </button>
+              )}
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: '#64748b' }}>
+                <span onClick={() => navigateBack('owners')} style={{ cursor: 'pointer', color: viewLevel === 'owners' ? '#1e293b' : '#3b82f6', fontWeight: viewLevel === 'owners' ? '700' : '500' }}>รายชื่อเจ้าของหอพัก</span>
+                {selectedOwner && (
+                  <>
+                    <i className="fa-solid fa-chevron-right" style={{ fontSize: '10px' }}></i>
+                    <span onClick={() => navigateBack('dorms')} style={{ cursor: 'pointer', color: viewLevel === 'dorms' ? '#1e293b' : '#3b82f6', fontWeight: viewLevel === 'dorms' ? '700' : '500' }}>{selectedOwner.Owner_name}</span>
+                  </>
+                )}
+                {selectedDorm && (
+                  <>
+                    <i className="fa-solid fa-chevron-right" style={{ fontSize: '10px' }}></i>
+                    <span style={{ color: '#1e293b', fontWeight: '700' }}>{selectedDorm.Dormitory_name}</span>
+                  </>
+                )}
+              </div>
             </div>
-            <div style={{ padding: '20px', borderRadius: '16px', border: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
-              <h3 style={{ fontWeight: '700', marginBottom: '8px' }}>จัดการหอพัก</h3>
-              <p style={{ fontSize: '14px', color: '#64748b', marginBottom: '16px' }}>เพิ่มหอพักใหม่และกำหนดเจ้าของที่ดูแล</p>
-              <a href="/admin/dorms" style={{ color: '#3b82f6', fontWeight: '600', textDecoration: 'none' }}>ไปที่หน้าจัดการ &rarr;</a>
-            </div>
-            <div style={{ padding: '20px', borderRadius: '16px', border: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
-              <h3 style={{ fontWeight: '700', marginBottom: '8px' }}>จัดการเครื่องซักผ้า</h3>
-              <p style={{ fontSize: '14px', color: '#64748b', marginBottom: '16px' }}>ติดตั้งเครื่องซักผ้าใหม่ลงในหอพักต่างๆ</p>
-              <a href="/admin/washers" style={{ color: '#3b82f6', fontWeight: '600', textDecoration: 'none' }}>ไปที่หน้าจัดการ &rarr;</a>
-            </div>
+
+            <button 
+              onClick={openAddModal}
+              style={{ 
+                backgroundColor: '#3b82f6', color: 'white', border: 'none', 
+                padding: '10px 20px', borderRadius: '12px', fontWeight: '700', cursor: 'pointer',
+                display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 6px -1px rgba(59, 130, 246, 0.3)'
+              }}
+            >
+              <i className="fa-solid fa-plus"></i> เพิ่ม{viewLevel === 'owners' ? 'เจ้าของ' : viewLevel === 'dorms' ? 'หอพัก' : 'เครื่องซักผ้า'}ใหม่
+            </button>
+          </div>
+
+          <div className="table-wrapper">
+            <table className="report-table">
+              <thead className="report-thead">
+                {viewLevel === 'owners' && (
+                  <tr>
+                    <th className="report-th">ชื่อเจ้าของ</th>
+                    <th className="report-th">อีเมล</th>
+                    <th className="report-th">เบอร์โทรศัพท์</th>
+                    <th className="report-th">ที่อยู่</th>
+                    <th className="report-th" style={{ textAlign: 'center' }}>จัดการ</th>
+                  </tr>
+                )}
+                {viewLevel === 'dorms' && (
+                  <tr>
+                    <th className="report-th">ชื่อหอพัก</th>
+                    <th className="report-th">ที่อยู่</th>
+                    <th className="report-th" style={{ textAlign: 'center' }}>จัดการ</th>
+                  </tr>
+                )}
+                {viewLevel === 'washers' && (
+                  <tr>
+                    <th className="report-th">ชื่อเครื่อง</th>
+                    <th className="report-th">ประเภท</th>
+                    <th className="report-th">ราคา</th>
+                    <th className="report-th">สถานะ</th>
+                    <th className="report-th" style={{ textAlign: 'center' }}>จัดการ</th>
+                  </tr>
+                )}
+              </thead>
+              <tbody>
+                {dataLoading ? (
+                  <tr><td colSpan={5} style={{ textAlign: 'center', padding: '40px' }}>กำลังโหลดข้อมูล...</td></tr>
+                ) : (
+                  <>
+                    {viewLevel === 'owners' && owners.map(owner => (
+                      <tr key={owner.id} className="report-tr">
+                        <td className="report-td" style={{ fontWeight: '600' }}>{owner.Owner_name}</td>
+                        <td className="report-td">{owner.Owner_email}</td>
+                        <td className="report-td">{owner.Owner_tel || '-'}</td>
+                        <td className="report-td">{owner.Owner_address || '-'}</td>
+                        <td className="report-td" style={{ textAlign: 'center' }}>
+                          <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', alignItems: 'center' }}>
+                            <button onClick={() => handleOwnerClick(owner)} className="view-btn" title="ดูหอพักในเครือ"><i className="fa-solid fa-building" style={{ marginRight: '6px' }}></i> ดูหอพัก</button>
+                            <button onClick={() => openEditModal(owner, 'owners')} className="action-icon-btn" style={{ color: '#3b82f6', border: '1px solid #dbeafe', backgroundColor: '#f0f9ff' }} title="แก้ไขข้อมูล"><i className="fa-solid fa-pen"></i></button>
+                            <button onClick={() => handleDelete(owner, 'owners')} className="action-icon-btn" style={{ color: '#ef4444', border: '1px solid #fee2e2', backgroundColor: '#fef2f2' }} title="ลบข้อมูล"><i className="fa-solid fa-trash"></i></button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {viewLevel === 'dorms' && dorms.map(dorm => (
+                      <tr key={dorm.id} className="report-tr">
+                        <td className="report-td" style={{ fontWeight: '600' }}>{dorm.Dormitory_name}</td>
+                        <td className="report-td">{dorm.Dormitory_address || '-'}</td>
+                        <td className="report-td" style={{ textAlign: 'center' }}>
+                          <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', alignItems: 'center' }}>
+                            <button onClick={() => handleDormClick(dorm)} className="view-btn" title="ดูเครื่องซักผ้า"><i className="fa-solid fa-soap" style={{ marginRight: '6px' }}></i> ดูเครื่องซักผ้า</button>
+                            <button onClick={() => openEditModal(dorm, 'dorms')} className="action-icon-btn" style={{ color: '#3b82f6', border: '1px solid #dbeafe', backgroundColor: '#f0f9ff' }} title="แก้ไขข้อมูล"><i className="fa-solid fa-pen"></i></button>
+                            <button onClick={() => handleDelete(dorm, 'dorms')} className="action-icon-btn" style={{ color: '#ef4444', border: '1px solid #fee2e2', backgroundColor: '#fef2f2' }} title="ลบข้อมูล"><i className="fa-solid fa-trash"></i></button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {viewLevel === 'washers' && washers.map(washer => (
+                      <tr key={washer.id} className="report-tr">
+                        <td className="report-td" style={{ fontWeight: '600' }}>{washer.Washer_name}</td>
+                        <td className="report-td">{washer.Washer_type}</td>
+                        <td className="report-td">฿{washer.Washer_price}</td>
+                        <td className="report-td">
+                          <span className={`status-pill ${washer.Washer_status}`} style={{ fontSize: '11px' }}>
+                            {washer.Washer_status === 'ready' ? 'พร้อมใช้งาน' : washer.Washer_status === 'busy' ? 'กำลังทำงาน' : 'ปิดปรับปรุง'}
+                          </span>
+                        </td>
+                        <td className="report-td" style={{ textAlign: 'center' }}>
+                          <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', alignItems: 'center' }}>
+                            <button onClick={() => openEditModal(washer, 'washers')} className="action-icon-btn" style={{ color: '#3b82f6', border: '1px solid #dbeafe', backgroundColor: '#f0f9ff' }} title="แก้ไขข้อมูล"><i className="fa-solid fa-pen"></i></button>
+                            <button onClick={() => handleDelete(washer, 'washers')} className="action-icon-btn" style={{ color: '#ef4444', border: '1px solid #fee2e2', backgroundColor: '#fef2f2' }} title="ลบข้อมูล"><i className="fa-solid fa-trash"></i></button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {((viewLevel === 'owners' && owners.length === 0) || (viewLevel === 'dorms' && dorms.length === 0) || (viewLevel === 'washers' && washers.length === 0)) && !dataLoading && (
+                      <tr><td colSpan={5} style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>ไม่มีข้อมูลที่ต้องการแสดง</td></tr>
+                    )}
+                  </>
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
+
+      {/* Edit/Add Modal */}
+      {isModalOpen && (
+        <div className="modal-overlay" onClick={() => setIsModalOpen(false)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '450px' }}>
+            <div className="modal-header">
+              <h2>{modalMode === 'add' ? 'เพิ่ม' : 'แก้ไข'}ข้อมูล{editType === 'owners' ? 'เจ้าของ' : editType === 'dorms' ? 'หอพัก' : 'เครื่องซักผ้า'}</h2>
+              <button className="close-btn" onClick={() => setIsModalOpen(false)}>×</button>
+            </div>
+            <form onSubmit={handleSave}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label className="form-label">ชื่อ{editType === 'owners' ? 'เจ้าของ' : editType === 'dorms' ? 'หอพัก' : 'เครื่องซักผ้า'}</label>
+                  <input type="text" required className="form-input" value={formData.name || ''} onChange={e => setFormData({...formData, name: e.target.value})} />
+                </div>
+                
+                {editType === 'owners' && (
+                  <>
+                    {modalMode === 'add' && (
+                      <>
+                        <div className="form-group">
+                          <label className="form-label">อีเมล (ใช้เข้าสู่ระบบ)</label>
+                          <input type="email" required className="form-input" value={formData.email || ''} onChange={e => setFormData({...formData, email: e.target.value})} />
+                        </div>
+                        <div className="form-group">
+                          <label className="form-label">รหัสผ่าน</label>
+                          <input type="password" required minLength={6} className="form-input" value={formData.password || ''} onChange={e => setFormData({...formData, password: e.target.value})} />
+                        </div>
+                      </>
+                    )}
+                    <div className="form-group">
+                      <label className="form-label">เบอร์โทรศัพท์</label>
+                      <input type="text" className="form-input" value={formData.tel || ''} onChange={e => setFormData({...formData, tel: e.target.value})} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">ที่อยู่</label>
+                      <textarea className="form-input" value={formData.address || ''} onChange={e => setFormData({...formData, address: e.target.value})} />
+                    </div>
+                  </>
+                )}
+
+                {editType === 'dorms' && (
+                  <div className="form-group">
+                    <label className="form-label">ที่อยู่หอพัก</label>
+                    <textarea className="form-input" value={formData.address || ''} onChange={e => setFormData({...formData, address: e.target.value})} />
+                  </div>
+                )}
+
+                {editType === 'washers' && (
+                  <>
+                    <div style={{ display: 'flex', gap: '12px' }}>
+                      <div className="form-group" style={{ flex: 1 }}>
+                        <label className="form-label">ประเภท</label>
+                        <select className="form-input" value={formData.type || 'ฝาหน้า'} onChange={e => setFormData({...formData, type: e.target.value})}>
+                          <option value="ฝาหน้า">ฝาหน้า</option>
+                          <option value="ฝาบน">ฝาบน</option>
+                        </select>
+                      </div>
+                      <div className="form-group" style={{ flex: 1 }}>
+                        <label className="form-label">ราคา</label>
+                        <input type="number" className="form-input" value={formData.price || ''} onChange={e => setFormData({...formData, price: e.target.value})} />
+                      </div>
+                    </div>
+                    {modalMode === 'edit' && (
+                      <div className="form-group">
+                        <label className="form-label">สถานะ</label>
+                        <select className="form-input" value={formData.status || 'ready'} onChange={e => setFormData({...formData, status: e.target.value})}>
+                          <option value="ready">พร้อมใช้งาน</option>
+                          <option value="busy">กำลังทำงาน</option>
+                          <option value="maintenance">ปิดปรับปรุง</option>
+                        </select>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+              <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
+                <button type="button" className="delete-btn-text" onClick={() => setIsModalOpen(false)}>ยกเลิก</button>
+                <button type="submit" disabled={isSubmitting} style={{ backgroundColor: '#3b82f6', color: 'white', border: 'none', padding: '10px 20px', borderRadius: '8px', fontWeight: '600', cursor: 'pointer' }}>
+                  {isSubmitting ? 'กำลังบันทึก...' : (modalMode === 'add' ? 'เพิ่มข้อมูล' : 'บันทึกการแก้ไข')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

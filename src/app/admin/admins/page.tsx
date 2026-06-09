@@ -93,28 +93,38 @@ export default function ManageAdminsPage() {
       return;
     }
 
-    if (window.confirm(`คุณต้องการลบผู้ดูแลระบบ ${admin.Admin_name} ใช่หรือไม่? \n(หมายเหตุ: การลบนี้จะลบเฉพาะข้อมูลในฐานข้อมูล ไม่ได้ลบบัญชีผู้ใช้ออกจากระบบ Auth)`)) {
+    if (window.confirm(`คุณต้องการลบผู้ดูแลระบบ ${admin.Admin_name} ใช่หรือไม่? \n(คำเตือน: บัญชีผู้ใช้และข้อมูลทั้งหมดจะถูกลบออกอย่างถาวร)`)) {
       try {
+        // 1. ลบจาก Firebase Auth ผ่าน API Route
+        const response = await fetch('/api/admin/delete-user', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ uid: admin.id }),
+        });
+
+        if (!response.ok) {
+          const errorData = await response.json();
+          throw new Error(errorData.error || 'ลบบัญชี Auth ไม่สำเร็จ');
+        }
+
+        // 2. ลบจาก Firestore
         await deleteDoc(doc(db, 'ADMIN', admin.id));
-        alert('ลบข้อมูลสำเร็จ');
-      } catch (error) {
+        
+        alert('ลบข้อมูลและบัญชีผู้ดูแลระบบสำเร็จ');
+      } catch (error: any) {
         console.error("Error deleting admin:", error);
-        alert('เกิดข้อผิดพลาดในการลบข้อมูล');
+        alert('เกิดข้อผิดพลาด: ' + error.message);
       }
     }
   };
 
   return (
     <div className="report-container">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
-        <h1 className="report-title" style={{ margin: 0 }}>จัดการผู้ดูแลระบบ (Admins)</h1>
+      <div className="flex justify-between items-center mb-8">
+        <h1 className="report-title m-0">จัดการผู้ดูแลระบบ (Admins)</h1>
         <button 
           onClick={() => { setEditingAdmin(null); setIsModalOpen(true); setFormData({ name: '', email: '', phone: '', address: '', password: '' }); }}
-          style={{ 
-            backgroundColor: '#8b5cf6', color: 'white', border: 'none', 
-            padding: '10px 20px', borderRadius: '12px', fontWeight: '700', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', gap: '8px'
-          }}
+          className="bg-violet-500 hover:bg-violet-600 text-white border-none py-2.5 px-5 rounded-xl font-bold cursor-pointer flex items-center gap-2 transition-colors"
         >
           <i className="fa-solid fa-user-shield"></i> เพิ่ม Admin ใหม่
         </button>
@@ -128,41 +138,38 @@ export default function ManageAdminsPage() {
               <th className="report-th">ชื่อ-นามสกุล</th>
               <th className="report-th">อีเมล</th>
               <th className="report-th">เบอร์โทรศัพท์</th>
-              <th className="report-th" style={{ textAlign: 'center' }}>จัดการ</th>
+              <th className="report-th text-center">จัดการ</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={5} style={{ textAlign: 'center', padding: '40px' }}>กำลังโหลด...</td></tr>
+              <tr><td colSpan={5} className="text-center p-10">กำลังโหลด...</td></tr>
             ) : admins.length === 0 ? (
-              <tr><td colSpan={5} style={{ textAlign: 'center', padding: '40px' }}>ยังไม่มีข้อมูลผู้ดูแลระบบ</td></tr>
+              <tr><td colSpan={5} className="text-center p-10">ยังไม่มีข้อมูลผู้ดูแลระบบ</td></tr>
             ) : (
               admins.map((admin, index) => (
                 <tr key={admin.id} className="report-tr">
                   <td className="report-td">{index + 1}</td>
-                  <td className="report-td" style={{ fontWeight: 'bold' }}>
+                  <td className="report-td font-bold">
                     {admin.Admin_name} {admin.id === currentAdmin?.id && '(คุณ)'}
                   </td>
                   <td className="report-td">{admin.Admin_email}</td>
                   <td className="report-td">{admin.Admin_tel || '-'}</td>
-                  <td className="report-td" style={{ textAlign: 'center', display: 'flex', justifyContent: 'center', gap: '8px' }}>
+                  <td className="report-td flex justify-center gap-2">
                     <button 
                       onClick={() => openEditModal(admin)}
-                      className="action-icon-btn btn-primary-outline"
-                      style={{ color: '#3b82f6', border: '1px solid #3b82f6', padding: '4px 8px', borderRadius: '6px', background: 'none', cursor: 'pointer' }}
+                      className="action-icon-btn border border-blue-500 text-blue-500 hover:bg-blue-50 py-1 px-2 rounded-md bg-transparent cursor-pointer transition-colors"
                     >
                       <i className="fa-solid fa-pen-to-square"></i>
                     </button>
                     <button 
                       onClick={() => handleDeleteAdmin(admin)}
                       disabled={admin.id === currentAdmin?.id}
-                      className="action-icon-btn btn-danger-outline"
-                      style={{ 
-                        color: admin.id === currentAdmin?.id ? '#ccc' : '#ef4444', 
-                        border: `1px solid ${admin.id === currentAdmin?.id ? '#ccc' : '#ef4444'}`, 
-                        padding: '4px 8px', borderRadius: '6px', background: 'none', 
-                        cursor: admin.id === currentAdmin?.id ? 'not-allowed' : 'pointer' 
-                      }}
+                      className={`action-icon-btn border py-1 px-2 rounded-md bg-transparent transition-colors ${
+                        admin.id === currentAdmin?.id 
+                        ? 'border-gray-300 text-gray-300 cursor-not-allowed' 
+                        : 'border-red-500 text-red-500 hover:bg-red-50 cursor-pointer'
+                      }`}
                     >
                       <i className="fa-solid fa-trash"></i>
                     </button>

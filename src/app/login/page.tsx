@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { loginUser } from "@/services/auth";
+import { loginUser, logoutUser } from "@/services/auth";
+import { db } from "@/lib/firebase";
+import { collection, query, where, getDocs } from "firebase/firestore";
 import "@/components/styles/login.css";
 
 export default function LoginPage() {
@@ -20,14 +22,23 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
+      // 1. ล็อกอินเข้า Firebase
       await loginUser(email.trim(), password.trim());
-      // AuthContext will handle redirection based on role
+      
+      // 2. ตรวจสอบทันทีว่าอีเมลนี้อยู่ในคอลเลกชัน OWNER หรือไม่
+      const q = query(collection(db, "OWNER"), where("Owner_email", "==", email.trim()));
+      const ownerSnap = await getDocs(q);
+
+      if (ownerSnap.empty) {
+        // ถ้าไม่ใช่ Owner ให้ Logout ทันที
+        await logoutUser();
+        setError('บัญชีนี้ไม่มีสิทธิ์เข้าถึงระบบเจ้าของหอพัก');
+      }
+      // ถ้าใช่ AuthContext จะพาไปหน้า Dashboard เอง
     } catch (error) {
       console.error("Login Error Catch:", error);
       if (error instanceof Error && 'code' in error) { 
         const firebaseError = error as { code: string };
-        console.log("Firebase Error Code:", firebaseError.code);
-
         if ( firebaseError.code === 'auth/user-not-found' || 
              firebaseError.code === 'auth/wrong-password' || 
              firebaseError.code === 'auth/invalid-credential') {
@@ -39,10 +50,10 @@ export default function LoginPage() {
     } finally {
       setLoading(false);
     }
-  };
+    };
 
 
-  return (
+    return (
     <div className="login-wrapper">
       <div className="login-box">
         <h1 className="login-head">Sign in</h1>
@@ -78,7 +89,14 @@ export default function LoginPage() {
             {loading ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}
           </button>
         </form>
+
+        <div style={{ marginTop: '24px', textAlign: 'center', borderTop: '1px solid #eee', paddingTop: '16px' }}>
+          <Link href="/admin/login" style={{ color: '#8b5cf6', fontSize: '14px', fontWeight: '600', textDecoration: 'none' }}>
+            <i className="fa-solid fa-lock-open" style={{ marginRight: '6px' }}></i>
+            เข้าสู่ระบบสำหรับผู้ดูแลระบบ (Admin)
+          </Link>
+        </div>
       </div>
     </div>
-  );
-}
+    );
+    }
