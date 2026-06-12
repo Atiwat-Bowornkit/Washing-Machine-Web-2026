@@ -6,6 +6,7 @@ export interface OwnerData {
   Owner_name: string;
   Owner_email: string;
   Owner_tel?: string;
+  Owner_phone?: string;
   Owner_address?: string;
 }
 

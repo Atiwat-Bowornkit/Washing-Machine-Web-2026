@@ -151,10 +151,10 @@ export default function ProfilePage() {
     );
   }
 
-  const displayName = isAdmin ? profile.Admin_name : (profile.Owner_name || "ไม่ระบุชื่อ");
-  const displayEmail = isAdmin ? profile.Admin_email : (profile.Owner_email || user?.email);
-  const displayTel = isAdmin ? profile.Admin_tel : (profile.Owner_tel || profile.Owner_phone);
-  const displayAddress = isAdmin ? profile.Admin_address : profile.Owner_address;
+  const displayName = isAdmin ? (profile as AdminData).Admin_name : ((profile as OwnerData).Owner_name || "ไม่ระบุชื่อ");
+  const displayEmail = isAdmin ? (profile as AdminData).Admin_email : ((profile as OwnerData).Owner_email || user?.email);
+  const displayTel = isAdmin ? (profile as AdminData).Admin_tel : ((profile as OwnerData).Owner_tel || (profile as OwnerData).Owner_phone);
+  const displayAddress = isAdmin ? (profile as AdminData).Admin_address : (profile as OwnerData).Owner_address;
 
   return (
     <div className="bg-slate-50 block py-10 min-h-screen">
@@ -299,12 +299,14 @@ export default function ProfilePage() {
                 onClick={() => {
                   setIsEditing(false);
                   const data = isAdmin ? adminData : ownerData;
-                  setFormData({
-                    name: isAdmin ? data.Admin_name : data.Owner_name || "",
-                    tel: isAdmin ? (data.Admin_tel || "") : (data.Owner_tel || data.Owner_phone || ""),
-                    address: isAdmin ? (data.Admin_address || "") : (data.Owner_address || ""),
-                    New_password: ""
-                  });
+                  if (data) {
+                    setFormData({
+                      name: isAdmin ? (data as AdminData).Admin_name : ((data as OwnerData).Owner_name || ""),
+                      tel: isAdmin ? ((data as AdminData).Admin_tel || "") : ((data as OwnerData).Owner_tel || (data as OwnerData).Owner_phone || ""),
+                      address: isAdmin ? ((data as AdminData).Admin_address || "") : ((data as OwnerData).Owner_address || ""),
+                      New_password: ""
+                    });
+                  }
                 }}
                 disabled={isSaving}
                 className="px-6 bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold py-3 rounded-xl transition-all disabled:opacity-50"
