@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import './styles/Navbar.css';
 import { logoutUser } from '@/services/auth';
-import { useRouter, usePathname } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useAuth } from '@/services/AuthContext';
 import React from 'react';
 

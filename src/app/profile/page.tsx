@@ -105,10 +105,13 @@ export default function ProfilePage() {
       
       await updateDoc(docRef, updateData);
       
-      setProfile((prev: any) => ({
-        ...prev,
-        ...updateData
-      }));
+      setProfile((prev) => {
+        if (!prev) return null;
+        return {
+          ...prev,
+          ...updateData
+        } as OwnerData | AdminData;
+      });
       
       setIsEditing(false);
       setFormData(prev => ({ ...prev, New_password: "" }));

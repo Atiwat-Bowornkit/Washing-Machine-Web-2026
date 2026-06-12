@@ -425,7 +425,7 @@ export default function DashboardPage() {
                   }}
                   itemStyle={{ color: '#0f172a', fontWeight: 'bold' }}
                   labelStyle={{ color: '#1e293b', marginBottom: '4px', fontWeight: 'bold' }}
-                  formatter={(value: any) => [`฿ ${Number(value).toLocaleString()}`, 'รายได้']}
+                  formatter={(value: number | string) => [`฿ ${Number(value).toLocaleString()}`, 'รายได้']}
               />
                 <Bar 
                   dataKey="revenue" 

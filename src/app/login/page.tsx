@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { loginUser, logoutUser } from "@/services/auth";
 import { db } from "@/lib/firebase";
