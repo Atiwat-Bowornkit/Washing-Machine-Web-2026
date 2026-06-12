@@ -49,8 +49,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           const ownerSnap = await getDocs(qOwner);
           
           if (!ownerSnap.empty) {
-            const doc = ownerSnap.docs[0];
-            const data = { id: doc.id, ...doc.data() };
+            const docSnap = ownerSnap.docs[0];
+            const data = { id: docSnap.id, ...docSnap.data() } as OwnerData;
             setOwnerData(data);
             setAdminData(null);
             document.cookie = `userRole=owner; path=/; max-age=${60 * 60 * 24 * 7}`;
@@ -60,8 +60,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             const qAdmin = query(collection(db, "ADMIN"), where("Admin_email", "==", userEmail));
             const adminSnap = await getDocs(qAdmin);
             if (!adminSnap.empty) {
-              const doc = adminSnap.docs[0];
-              const data = { id: doc.id, ...doc.data() };
+              const docSnap = adminSnap.docs[0];
+              const data = { id: docSnap.id, ...docSnap.data() } as AdminData;
               setAdminData(data);
               document.cookie = `userRole=admin; path=/; max-age=${60 * 60 * 24 * 7}`;
             } else {
