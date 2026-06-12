@@ -21,14 +21,18 @@ export default function ForgetPasswordPage() {
       await resetpasswordUser(email.trim());
       setMessage('ระบบได้ส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ไปยังอีเมลของคุณแล้ว กรุณาตรวจสอบในกล่องจดหมาย (หรือ Junk mail)');
       setEmail('');
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Reset Password Error:", err);
-      if (err.code === 'auth/user-not-found') {
-        setError('ไม่พบอีเมลนี้ในระบบ');
-      } else if (err.code === 'auth/invalid-email') {
-        setError('รูปแบบอีเมลไม่ถูกต้อง');
+      if (err && typeof err === 'object' && 'code' in err) {
+        if (err.code === 'auth/user-not-found') {
+          setError('ไม่พบอีเมลนี้ในระบบ');
+        } else if (err.code === 'auth/invalid-email') {
+          setError('รูปแบบอีเมลไม่ถูกต้อง');
+        } else {
+          setError('เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง');
+        }
       } else {
-        setError('เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง');
+        setError('เกิดข้อผิดพลาดที่ไม่รู้จัก');
       }
     } finally {
       setLoading(false);

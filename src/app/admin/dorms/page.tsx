@@ -2,15 +2,16 @@
 
 import React, { useState, useEffect } from 'react';
 import '@/components/styles/report.css';
-import { collection, onSnapshot, doc, addDoc, query, deleteDoc, getDocs, updateDoc } from 'firebase/firestore'; 
+import { collection, onSnapshot, doc, addDoc, deleteDoc, getDocs, updateDoc } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
+import { DormitoryData, OwnerData } from '@/types/database';
 
 export default function ManageDormsPage() {
-  const [dorms, setDorms] = useState<any[]>([]);
-  const [owners, setOwners] = useState<any[]>([]);
+  const [dorms, setDorms] = useState<DormitoryData[]>([]);
+  const [owners, setOwners] = useState<OwnerData[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingDorm, setEditingDorm] = useState<any | null>(null);
+  const [editingDorm, setEditingDorm] = useState<DormitoryData | null>(null);
   
   // Form State
   const [formData, setFormData] = useState({
@@ -23,7 +24,7 @@ export default function ManageDormsPage() {
   useEffect(() => {
     // Listen to Dorms
     const unsubscribeDorms = onSnapshot(collection(db, 'DORMITORY'), (snapshot) => {
-      const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const list = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as DormitoryData));
       setDorms(list);
       setLoading(false);
     });
@@ -31,7 +32,7 @@ export default function ManageDormsPage() {
     // Fetch Owners for dropdown
     const fetchOwners = async () => {
       const snap = await getDocs(collection(db, 'OWNER'));
-      const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as OwnerData));
       setOwners(list);
     };
 
@@ -40,7 +41,7 @@ export default function ManageDormsPage() {
     return () => unsubscribeDorms();
   }, []);
 
-  const openEditModal = (dorm: any) => {
+  const openEditModal = (dorm: DormitoryData) => {
     setEditingDorm(dorm);
     setFormData({
       Dormitory_name: dorm.Dormitory_name || '',
@@ -88,7 +89,7 @@ export default function ManageDormsPage() {
     }
   };
 
-  const handleDeleteDorm = async (dorm: any) => {
+  const handleDeleteDorm = async (dorm: DormitoryData) => {
     if (window.confirm(`คุณต้องการลบหอพัก ${dorm.Dormitory_name} ใช่หรือไม่?`)) {
       try {
         await deleteDoc(doc(db, 'DORMITORY', dorm.id));

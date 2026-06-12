@@ -5,10 +5,20 @@ import '@/components/styles/history_usage.css';
 import { collection, query, where, getDocs, doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
+import { UsageHistoryData, UserData } from '@/types/database';
+
+interface HistoryItem {
+  id: string;
+  washerName: string;
+  userName: string;
+  price: number;
+  timestamp: Date;
+  status: string;
+}
 
 export default function HistoryUsagePage() {
   const { ownerData } = useAuth();
-  const [history, setHistory] = useState<any[]>([]);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -22,7 +32,7 @@ export default function HistoryUsagePage() {
         // 1. ดึง Dormitory ID ทั้งหมดของ Owner
         const dormsQ = query(collection(db, 'DORMITORY'), where('Owner_ID', '==', ownerData.id));
         const dormsSnapshot = await getDocs(dormsQ);
-        const dormIds = dormsSnapshot.docs.map(doc => doc.id);
+        const dormIds = dormsSnapshot.docs.map(d => d.id);
 
         if (dormIds.length === 0) {
           setHistory([]);
@@ -33,8 +43,8 @@ export default function HistoryUsagePage() {
         // 2. ดึงข้อมูลเครื่องซักผ้าทั้งหมดของหอพักเหล่านี้เพื่อหา Washer_ID
         const washersQ = query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', dormIds));
         const washersSnapshot = await getDocs(washersQ);
-        const washerIds = washersSnapshot.docs.map(doc => doc.id);
-        const washerNameMap = new Map();
+        const washerIds = washersSnapshot.docs.map(d => d.id);
+        const washerNameMap = new Map<string, string>();
         washersSnapshot.docs.forEach(d => washerNameMap.set(d.id, d.data().Washer_name));
 
         if (washerIds.length === 0) {
@@ -44,15 +54,14 @@ export default function HistoryUsagePage() {
         }
 
         // 3. ติดตาม USAGE_HISTORY โดยใช้ Washer_ID
-        // หมายเหตุ: Firestore 'in' query รองรับได้สูงสุด 30 รายการ
         const washerChunks: string[][] = [];
         for (let i = 0; i < washerIds.length; i += 30) {
           washerChunks.push(washerIds.slice(i, i + 30));
         }
 
         const userCache = new Map<string, string>();
-        let unsubscribeList: (() => void)[] = [];
-        const historyChunksMap = new Map<number, any[]>();
+        const unsubscribeList: (() => void)[] = [];
+        const historyChunksMap = new Map<number, HistoryItem[]>();
 
         washerChunks.forEach((chunk, chunkIndex) => {
           const usageQ = query(
@@ -72,15 +81,20 @@ export default function HistoryUsagePage() {
               await Promise.all(missingUserIds.map(async (uid) => {
                 try {
                   const userSnap = await getDoc(doc(db, 'USER', uid));
-                  userCache.set(uid, userSnap.exists() ? userSnap.data().User_name : "User Not Found");
-                } catch (err) {
+                  if (userSnap.exists()) {
+                    const userData = userSnap.data() as UserData;
+                    userCache.set(uid, userData.User_name || "ไม่ระบุชื่อ");
+                  } else {
+                    userCache.set(uid, "User Not Found");
+                  }
+                } catch {
                   userCache.set(uid, "Error");
                 }
               }));
             }
 
             const chunkData = docs.map((document) => {
-              const data = document.data();
+              const data = document.data() as UsageHistoryData;
               return {
                 id: document.id,
                 washerName: washerNameMap.get(data.Washer_ID) || "ไม่ระบุเครื่อง",

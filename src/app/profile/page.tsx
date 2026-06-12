@@ -5,14 +5,15 @@ import { useAuth } from "@/services/AuthContext";
 import { collection, query, where, getDocs, doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { updatePasswordUser } from "@/services/auth";
+import { OwnerData, AdminData, DormitoryData } from "@/types/database";
 
 export default function ProfilePage() {
   const { user, ownerData, adminData, isAdmin, loading: authLoading } = useAuth();
-  const [dorms, setDorms] = useState<any[]>([]);
+  const [dorms, setDorms] = useState<DormitoryData[]>([]);
   const [loadingExtra, setLoadingExtra] = useState<boolean>(true);
   
   // Local state for profile data to ensure reactivity after saving
-  const [profile, setProfile] = useState<any>(null);
+  const [profile, setProfile] = useState<OwnerData | AdminData | null>(null);
   
   // State for Password visibility
   const [showPassword, setShowPassword] = useState(false);
@@ -32,9 +33,9 @@ export default function ProfilePage() {
     if (data) {
       setProfile(data);
       setFormData({
-        name: isAdmin ? data.Admin_name : (data.Owner_name || ""),
-        tel: isAdmin ? (data.Admin_tel || "") : (data.Owner_tel || data.Owner_phone || ""),
-        address: isAdmin ? (data.Admin_address || "") : (data.Owner_address || ""),
+        name: isAdmin ? (data as AdminData).Admin_name : ((data as OwnerData).Owner_name || ""),
+        tel: isAdmin ? ((data as AdminData).Admin_tel || "") : ((data as OwnerData).Owner_tel || ""),
+        address: isAdmin ? ((data as AdminData).Admin_address || "") : ((data as OwnerData).Owner_address || ""),
         New_password: ""
       });
     }
@@ -51,10 +52,10 @@ export default function ProfilePage() {
         try {
           const dormsQ = query(collection(db, 'DORMITORY'), where('Owner_ID', '==', ownerData.id));
           const dormsSnapshot = await getDocs(dormsQ);
-          const dormList = dormsSnapshot.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-          }));
+          const dormList = dormsSnapshot.docs.map(d => ({
+            id: d.id,
+            ...d.data()
+          } as DormitoryData));
           setDorms(dormList);
         } catch (error) {
           console.error("Error fetching dorms:", error);
@@ -79,20 +80,20 @@ export default function ProfilePage() {
       if (formData.New_password) {
         try {
           await updatePasswordUser(user, formData.New_password);
-        } catch (authError: any) {
-          console.error("Auth Password Update Error:", authError);
-          if (authError.code === 'auth/requires-recent-login') {
+        } catch (authErr: unknown) {
+          console.error("Auth Password Update Error:", authErr);
+          if (authErr && typeof authErr === 'object' && 'code' in authErr && authErr.code === 'auth/requires-recent-login') {
             alert("เพื่อความปลอดภัย กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่อีกครั้งก่อนทำการเปลี่ยนรหัสผ่าน");
             setIsSaving(false);
             return;
           }
-          throw authError;
+          throw authErr;
         }
       }
 
       // 2. Update Data in Firestore
       const docRef = doc(db, isAdmin ? "ADMIN" : "OWNER", currentData.id);
-      const updateData: any = isAdmin ? {
+      const updateData = isAdmin ? {
         Admin_name: formData.name,
         Admin_tel: formData.tel,
         Admin_address: formData.address

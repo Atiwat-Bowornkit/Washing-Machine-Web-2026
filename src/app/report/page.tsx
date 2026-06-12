@@ -6,12 +6,28 @@ import '@/components/styles/report.css';
 import { collection, onSnapshot, doc, getDoc, updateDoc, query, where, getDocs, writeBatch } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
+import { ReportData, WasherData, UserData } from '@/types/database';
+
+interface ReportItem {
+  id: string;
+  problem: string;
+  detail: string;
+  dormName: string;
+  washerName: string;
+  date: string;
+  timestamp: Date;
+  userName: string;
+  userPhone: string;
+  status: 'pending' | 'success';
+  imageUrl: string | null;
+  washerId: string;
+}
 
 export default function ReportPage() {
   const { ownerData } = useAuth();
-  const [reports, setReports] = useState<any[]>([]);
+  const [reports, setReports] = useState<ReportItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedReport, setSelectedReport] = useState<any | null>(null);
+  const [selectedReport, setSelectedReport] = useState<ReportItem | null>(null);
   const [hasMounted, setHasMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<'pending' | 'resolved'>('pending');
 
@@ -25,7 +41,7 @@ export default function ReportPage() {
       try {
         const dormsQ = query(collection(db, 'DORMITORY'), where('Owner_ID', '==', ownerData.id));
         const dormsSnapshot = await getDocs(dormsQ);
-        const dormIds = dormsSnapshot.docs.map(doc => doc.id);
+        const dormIds = dormsSnapshot.docs.map(d => d.id);
         const dormMap = new Map();
         dormsSnapshot.docs.forEach(d => dormMap.set(d.id, d.data()));
 
@@ -37,17 +53,17 @@ export default function ReportPage() {
 
         const washersQ = query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', dormIds));
         const washersSnapshot = await getDocs(washersQ);
-        const washerMap = new Map();
-        washersSnapshot.docs.forEach(d => washerMap.set(d.id, d.data()));
+        const washerMap = new Map<string, WasherData>();
+        washersSnapshot.docs.forEach(d => washerMap.set(d.id, { id: d.id, ...d.data() } as WasherData));
 
         const dormChunks: string[][] = [];
         for (let i = 0; i < dormIds.length; i += 30) {
           dormChunks.push(dormIds.slice(i, i + 30));
         }
 
-        const userCache = new Map<string, any>();
-        let unsubscribeList: (() => void)[] = [];
-        const reportChunksMap = new Map<number, any[]>();
+        const userCache = new Map<string, UserData | null>();
+        const unsubscribeList: (() => void)[] = [];
+        const reportChunksMap = new Map<number, ReportItem[]>();
 
         dormChunks.forEach((chunk, chunkIndex) => {
           const q = query(collection(db, 'REPORT'), where('Dormitory_ID', 'in', chunk));
@@ -64,16 +80,16 @@ export default function ReportPage() {
               await Promise.all(missingUserIds.map(async (uid) => {
                 try {
                   const userSnap = await getDoc(doc(db, 'USER', uid));
-                  userCache.set(uid, userSnap.exists() ? userSnap.data() : null);
+                  userCache.set(uid, userSnap.exists() ? userSnap.data() as UserData : null);
                 } catch (err) {
                   console.error("Error fetching user for report:", uid, err);
                 }
               }));
             }
 
-            const chunkData = docs.map((document) => {
-              const data = document.data();
-              let dormData = dormMap.get(data.Dormitory_ID);
+            const chunkData: ReportItem[] = docs.map((document) => {
+              const data = document.data() as ReportData;
+              const dormData = dormMap.get(data.Dormitory_ID);
               
               let userName = "ไม่ระบุชื่อ";
               let userPhone = "ไม่ระบุเบอร์โทร";
@@ -136,7 +152,7 @@ export default function ReportPage() {
     };
   }, [ownerData?.id]);
 
-  const handleUpdateStatus = async (report: any, newStatus: 'success' | 'pending') => {
+  const handleUpdateStatus = async (report: ReportItem, newStatus: 'success' | 'pending') => {
     const confirmMsg = newStatus === 'success' 
       ? `คุณต้องการทำรายการนี้ว่า 'ดำเนินการแก้ไขแล้ว' ใช่หรือไม่?\n(เครื่อง: ${report.washerName} จะกลับเป็นปกติ)`
       : `คุณต้องการยกเลิกสถานะแก้ไขแล้ว ใช่หรือไม่?\n(เครื่อง: ${report.washerName} จะกลับเป็นปิดปรับปรุง)`;

@@ -5,11 +5,12 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth, db } from '@/lib/firebase';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { useRouter, usePathname } from 'next/navigation';
+import { OwnerData, AdminData } from '@/types/database';
 
 interface AuthContextType {
   user: User | null;
-  ownerData: any | null;
-  adminData: any | null;
+  ownerData: OwnerData | null;
+  adminData: AdminData | null;
   loading: boolean;
   isAdmin: boolean;
   isOwner: boolean;
@@ -26,8 +27,8 @@ const AuthContext = createContext<AuthContextType>({
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
-  const [ownerData, setOwnerData] = useState<any | null>(null);
-  const [adminData, setAdminData] = useState<any | null>(null);
+  const [ownerData, setOwnerData] = useState<OwnerData | null>(null);
+  const [adminData, setAdminData] = useState<AdminData | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
   const pathname = usePathname();

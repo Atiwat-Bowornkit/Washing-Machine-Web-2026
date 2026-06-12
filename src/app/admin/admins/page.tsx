@@ -6,13 +6,14 @@ import { collection, onSnapshot, doc, setDoc, query, deleteDoc, updateDoc } from
 import { db } from '@/lib/firebase';
 import { adminCreateAccount } from '@/services/auth';
 import { useAuth } from '@/services/AuthContext';
+import { AdminData } from '@/types/database';
 
 export default function ManageAdminsPage() {
   const { adminData: currentAdmin } = useAuth();
-  const [admins, setAdmins] = useState<any[]>([]);
+  const [admins, setAdmins] = useState<AdminData[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingAdmin, setEditingAdmin] = useState<any | null>(null);
+  const [editingAdmin, setEditingAdmin] = useState<AdminData | null>(null);
   
   // Form State
   const [formData, setFormData] = useState({
@@ -27,10 +28,10 @@ export default function ManageAdminsPage() {
   useEffect(() => {
     const q = query(collection(db, 'ADMIN'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const adminsList = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
+      const adminsList = snapshot.docs.map(d => ({
+        id: d.id,
+        ...d.data()
+      } as AdminData));
       setAdmins(adminsList);
       setLoading(false);
     });
@@ -38,7 +39,7 @@ export default function ManageAdminsPage() {
     return () => unsubscribe();
   }, []);
 
-  const openEditModal = (admin: any) => {
+  const openEditModal = (admin: AdminData) => {
     setEditingAdmin(admin);
     setFormData({
       name: admin.Admin_name || '',
@@ -79,15 +80,15 @@ export default function ManageAdminsPage() {
       setIsModalOpen(false);
       setEditingAdmin(null);
       setFormData({ name: '', email: '', phone: '', address: '', password: '' });
-    } catch (error: any) {
-      console.error("Error saving admin:", error);
-      alert('เกิดข้อผิดพลาด: ' + (error.message || 'ไม่สามารถดำเนินการได้'));
+    } catch (err: unknown) {
+      console.error("Error saving admin:", err);
+      alert('เกิดข้อผิดพลาด: ' + (err instanceof Error ? err.message : 'ไม่สามารถดำเนินการได้'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleDeleteAdmin = async (admin: any) => {
+  const handleDeleteAdmin = async (admin: AdminData) => {
     if (admin.id === currentAdmin?.id) {
       alert('คุณไม่สามารถลบบัญชีของตัวเองได้');
       return;
@@ -111,9 +112,9 @@ export default function ManageAdminsPage() {
         await deleteDoc(doc(db, 'ADMIN', admin.id));
         
         alert('ลบข้อมูลและบัญชีผู้ดูแลระบบสำเร็จ');
-      } catch (error: any) {
-        console.error("Error deleting admin:", error);
-        alert('เกิดข้อผิดพลาด: ' + error.message);
+      } catch (err: unknown) {
+        console.error("Error deleting admin:", err);
+        alert('เกิดข้อผิดพลาด: ' + (err instanceof Error ? err.message : 'ไม่สามารถดำเนินการได้'));
       }
     }
   };

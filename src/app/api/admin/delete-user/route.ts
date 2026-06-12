@@ -21,8 +21,8 @@ export async function POST(request: Request) {
     console.log(`Simulating deletion of Auth User: ${uid}`);
     
     return NextResponse.json({ message: 'ลบบัญชีผู้ใช้สำเร็จ (Auth Deleted)' });
-  } catch (error: any) {
-    console.error('Error deleting user:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (err: unknown) {
+    console.error('Error deleting user:', err);
+    return NextResponse.json({ error: err instanceof Error ? err.message : 'Unknown error' }, { status: 500 });
   }
 }

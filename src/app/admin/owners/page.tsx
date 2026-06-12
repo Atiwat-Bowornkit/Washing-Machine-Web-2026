@@ -5,12 +5,13 @@ import '@/components/styles/report.css';
 import { collection, onSnapshot, doc, setDoc, query, updateDoc, deleteDoc } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
 import { adminCreateAccount } from '@/services/auth';
+import { OwnerData } from '@/types/database';
 
 export default function ManageOwnersPage() {
-  const [owners, setOwners] = useState<any[]>([]);
+  const [owners, setOwners] = useState<OwnerData[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingOwner, setEditingOwner] = useState<any | null>(null);
+  const [editingOwner, setEditingOwner] = useState<OwnerData | null>(null);
   
   // Form State
   const [formData, setFormData] = useState({
@@ -25,10 +26,10 @@ export default function ManageOwnersPage() {
   useEffect(() => {
     const q = query(collection(db, 'OWNER'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const ownersList = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
+      const ownersList = snapshot.docs.map(d => ({
+        id: d.id,
+        ...d.data()
+      } as OwnerData));
       setOwners(ownersList);
       setLoading(false);
     });
@@ -36,12 +37,12 @@ export default function ManageOwnersPage() {
     return () => unsubscribe();
   }, []);
 
-  const openEditModal = (owner: any) => {
+  const openEditModal = (owner: OwnerData) => {
     setEditingOwner(owner);
     setFormData({
       name: owner.Owner_name || '',
       email: owner.Owner_email || '',
-      phone: owner.Owner_tel || owner.Owner_phone || '',
+      phone: owner.Owner_tel || '',
       address: owner.Owner_address || '',
       password: ''
     });
@@ -77,15 +78,15 @@ export default function ManageOwnersPage() {
       setIsModalOpen(false);
       setEditingOwner(null);
       setFormData({ name: '', email: '', phone: '', address: '', password: '' });
-    } catch (error: any) {
-      console.error("Error saving owner:", error);
-      alert('เกิดข้อผิดพลาด: ' + (error.message || 'ไม่สามารถดำเนินการได้'));
+    } catch (err: unknown) {
+      console.error("Error saving owner:", err);
+      alert('เกิดข้อผิดพลาด: ' + (err instanceof Error ? err.message : 'ไม่สามารถดำเนินการได้'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleDeleteOwner = async (owner: any) => {
+  const handleDeleteOwner = async (owner: OwnerData) => {
     if (window.confirm(`คุณต้องการลบเจ้าของหอพัก ${owner.Owner_name} ใช่หรือไม่? \n(หมายเหตุ: ข้อมูลหอพักและเครื่องซักผ้าของเจ้าของรายนี้อาจได้รับผลกระทบ)`)) {
       try {
         await deleteDoc(doc(db, 'OWNER', owner.id));

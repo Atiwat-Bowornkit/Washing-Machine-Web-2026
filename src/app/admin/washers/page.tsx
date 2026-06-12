@@ -2,16 +2,17 @@
 
 import React, { useState, useEffect } from 'react';
 import '@/components/styles/report.css';
-import { collection, onSnapshot, doc, addDoc, query, deleteDoc, getDocs, updateDoc } from 'firebase/firestore'; 
+import { collection, onSnapshot, doc, addDoc, deleteDoc, getDocs, updateDoc } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
+import { WasherData, DormitoryData } from '@/types/database';
 
 export default function ManageWashersAdminPage() {
-  const [washers, setWashers] = useState<any[]>([]);
-  const [dorms, setDorms] = useState<any[]>([]);
+  const [washers, setWashers] = useState<WasherData[]>([]);
+  const [dorms, setDorms] = useState<DormitoryData[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingWasher, setEditingWasher] = useState<any | null>(null);
-  
+  const [editingWasher, setEditingWasher] = useState<WasherData | null>(null);
+
   // Form State
   const [formData, setFormData] = useState({
     Washer_name: '',
@@ -25,7 +26,7 @@ export default function ManageWashersAdminPage() {
   useEffect(() => {
     // Listen to Washers
     const unsubscribeWashers = onSnapshot(collection(db, 'WASHER'), (snapshot) => {
-      const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const list = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as WasherData));
       setWashers(list);
       setLoading(false);
     });
@@ -33,7 +34,7 @@ export default function ManageWashersAdminPage() {
     // Fetch Dorms for dropdown
     const fetchDorms = async () => {
       const snap = await getDocs(collection(db, 'DORMITORY'));
-      const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as DormitoryData));
       setDorms(list);
     };
 
@@ -42,7 +43,7 @@ export default function ManageWashersAdminPage() {
     return () => unsubscribeWashers();
   }, []);
 
-  const openEditModal = (washer: any) => {
+  const openEditModal = (washer: WasherData) => {
     setEditingWasher(washer);
     setFormData({
       Washer_name: washer.Washer_name || '',
@@ -96,7 +97,7 @@ export default function ManageWashersAdminPage() {
     }
   };
 
-  const handleDeleteWasher = async (washer: any) => {
+  const handleDeleteWasher = async (washer: WasherData) => {
     if (window.confirm(`คุณต้องการลบเครื่องซักผ้า ${washer.Washer_name} ใช่หรือไม่?`)) {
       try {
         await deleteDoc(doc(db, 'WASHER', washer.id));

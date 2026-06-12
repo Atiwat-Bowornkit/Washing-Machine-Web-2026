@@ -8,13 +8,19 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGri
 import { collection, onSnapshot, query, where, getDocs, doc, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
+import { WasherData, ReportData, UsageHistoryData } from '@/types/database';
 
-const initialDaily = [
+interface ChartData {
+  name: string;
+  revenue: number;
+}
+
+const initialDaily: ChartData[] = [
   { name: '00:00-06:00', revenue: 0 }, { name: '06:00-12:00', revenue: 0 }, 
   { name: '12:00-18:00', revenue: 0 }, { name: '18:00-23:59', revenue: 0 }
 ];
 
-const initialYearly = [
+const initialYearly: ChartData[] = [
   { name: 'ม.ค.', revenue: 0 }, { name: 'ก.พ.', revenue: 0 }, { name: 'มี.ค.', revenue: 0 }, 
   { name: 'เม.ย.', revenue: 0 }, { name: 'พ.ค.', revenue: 0 }, { name: 'มิ.ย.', revenue: 0 },
   { name: 'ก.ค.', revenue: 0 }, { name: 'ส.ค.', revenue: 0 }, { name: 'ก.ย.', revenue: 0 },
@@ -24,27 +30,27 @@ const initialYearly = [
 export default function DashboardPage() {
   const { ownerData } = useAuth();
   const [timeMode, setTimeMode] = useState('monthly');
-  const [dailyData, setDailyData] = useState(initialDaily);
+  const [dailyData, setDailyData] = useState<ChartData[]>(initialDaily);
   
   // Initialize monthlyData with current month's dates
-  const [monthlyData, setMonthlyData] = useState<any[]>(() => {
+  const [monthlyData, setMonthlyData] = useState<ChartData[]>(() => {
     const now = new Date();
     const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     return Array.from({ length: daysInMonth }, (_, i) => ({ name: `${i + 1}`, revenue: 0 }));
   });
   
-  const [yearlyData, setYearlyData] = useState(initialYearly);
-  const [customData, setCustomData] = useState<any[]>([]);
+  const [yearlyData, setYearlyData] = useState<ChartData[]>(initialYearly);
+  const [customData, setCustomData] = useState<ChartData[]>([]);
   
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
   const [washerStatus, setWasherStatus] = useState({ available: 0, total: 0 });
-  const [washers, setWashers] = useState<any[]>([]); 
+  const [washers, setWashers] = useState<WasherData[]>([]); 
   const [pendingReports, setPendingReports] = useState(0);
   const [brokenWasherIds, setBrokenWasherIds] = useState<Set<string>>(new Set());
   const [dormNames, setDormNames] = useState<Map<string, string>>(new Map());
-  const [selectedWasher, setSelectedWasher] = useState<any | null>(null);
+  const [selectedWasher, setSelectedWasher] = useState<WasherData | null>(null);
 
   useEffect(() => {
     if (!ownerData?.id) return;
@@ -56,7 +62,7 @@ export default function DashboardPage() {
       try {
         const dormsQ = query(collection(db, 'DORMITORY'), where('Owner_ID', '==', ownerData.id));
         const dormsSnapshot = await getDocs(dormsQ);
-        const dormIds = dormsSnapshot.docs.map(doc => doc.id);
+        const dormIds = dormsSnapshot.docs.map(d => d.id);
 
         const namesMap = new Map();
         dormsSnapshot.docs.forEach(d => namesMap.set(d.id, d.data().Dormitory_name));
@@ -76,15 +82,14 @@ export default function DashboardPage() {
           dormChunks.push(dormIds.slice(i, i + 30));
         }
 
-        const washerList: any[] = [];
+        const washerList: WasherData[] = [];
         const currentWasherIds: string[] = [];
 
         // For washers, we'll use a simplified approach for now: subscribe to the first 30 dorms' washers
-        // or better, fetch all washers and then set up multiple usage listeners
         const washersSnapshot = await getDocs(query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', dormIds.slice(0, 30))));
-        washersSnapshot.forEach(doc => {
-          washerList.push({ id: doc.id, ...doc.data() });
-          currentWasherIds.push(doc.id);
+        washersSnapshot.forEach(d => {
+          washerList.push({ id: d.id, ...d.data() } as WasherData);
+          currentWasherIds.push(d.id);
         });
         
         washerList.sort((a, b) => String(a.Washer_name || "").localeCompare(String(b.Washer_name || "")));
@@ -96,11 +101,11 @@ export default function DashboardPage() {
 
         // Subscribe to washers for real-time status updates (first 30 dorms)
         unsubscribeWashersCleanup = onSnapshot(query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', dormIds.slice(0, 30))), (snapshot) => {
-          const updatedList: any[] = [];
+          const updatedList: WasherData[] = [];
           const updatedIds: string[] = [];
-          snapshot.forEach((doc) => {
-            updatedList.push({ id: doc.id, ...doc.data() });
-            updatedIds.push(doc.id);
+          snapshot.forEach((d) => {
+            updatedList.push({ id: d.id, ...d.data() } as WasherData);
+            updatedIds.push(d.id);
           });
           updatedList.sort((a, b) => String(a.Washer_name || "").localeCompare(String(b.Washer_name || "")));
           setWashers(updatedList);
@@ -108,8 +113,8 @@ export default function DashboardPage() {
         });
 
         // Setup Reports Listeners for each dorm chunk
-        let unsubscribeReportsList: (() => void)[] = [];
-        const reportsByChunk = new Map<number, any[]>();
+        const unsubscribeReportsList: (() => void)[] = [];
+        const reportsByChunk = new Map<number, ReportData[]>();
 
         dormChunks.forEach((chunk, index) => {
           const reportQ = query(
@@ -119,7 +124,7 @@ export default function DashboardPage() {
           );
 
           const unsub = onSnapshot(reportQ, (snapshot) => {
-            const chunkReports = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            const chunkReports = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as ReportData));
             reportsByChunk.set(index, chunkReports);
 
             // Aggregate all report chunks
@@ -161,7 +166,7 @@ export default function DashboardPage() {
       }
 
       // Track revenue from each chunk to aggregate later
-      const chunkResults = new Map<number, any[]>();
+      const chunkResults = new Map<number, UsageHistoryData[]>();
 
       chunks.forEach((chunk, index) => {
         const usageRef = collection(db, 'USAGE_HISTORY');
@@ -174,7 +179,7 @@ export default function DashboardPage() {
         const unsub = onSnapshot(q, (snapshot) => {
           console.log(`Chunk ${index} Update: received ${snapshot.size} documents`);
           
-          const rawDocs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+          const rawDocs = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as UsageHistoryData));
           chunkResults.set(index, rawDocs);
 
           // Aggregate all chunks
@@ -187,12 +192,12 @@ export default function DashboardPage() {
       });
     };
 
-    const aggregateAndSetData = (allDocs: any[], now: Date, currentYear: number, currentMonth: number) => {
+    const aggregateAndSetData = (allDocs: UsageHistoryData[], now: Date, currentYear: number, currentMonth: number) => {
       const newDaily = JSON.parse(JSON.stringify(initialDaily));
       const newYearly = JSON.parse(JSON.stringify(initialYearly));
       const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
       const newMonthly = Array.from({ length: daysInMonth }, (_, i) => ({ name: `${i + 1}`, revenue: 0 }));
-      const customMap = new Map();
+      const customMap = new Map<string, number>();
 
       allDocs.forEach((data) => {
         if (!data.UsageHistory_timestamp || data.UsageHistory_price === undefined) return;
@@ -257,7 +262,7 @@ export default function DashboardPage() {
   }, [ownerData?.id, startDate, endDate]);
 
   useEffect(() => {
-    let total = washers.length;
+    const total = washers.length;
     let available = 0;
     washers.forEach(w => {
         if (w.Washer_status === 'ready' && !brokenWasherIds.has(w.id)) {
@@ -269,11 +274,13 @@ export default function DashboardPage() {
     // Update selectedWasher if it changes in real-time
     if (selectedWasher) {
       const updated = washers.find(w => w.id === selectedWasher.id);
-      if (updated) setSelectedWasher(updated);
+      if (updated && updated.Washer_status !== selectedWasher.Washer_status) {
+        setSelectedWasher(updated);
+      }
     }
-  }, [washers, brokenWasherIds, selectedWasher?.id]);
+  }, [washers, brokenWasherIds, selectedWasher]);
 
-  const toggleStatus = async (washer: any) => {
+  const toggleStatus = async (washer: WasherData) => {
     const newStatus = washer.Washer_status === 'ready' ? 'maintenance' : 'ready';
     const confirmMsg = newStatus === 'maintenance' 
       ? `คุณต้องการปิดปรับปรุง ${washer.Washer_name} ใช่หรือไม่?`

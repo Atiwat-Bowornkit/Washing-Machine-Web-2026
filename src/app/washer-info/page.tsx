@@ -5,15 +5,16 @@ import '@/components/styles/washer_info.css';
 import { collection, query, where, getDocs, onSnapshot, doc, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
+import { WasherData } from '@/types/database';
 
 export default function WasherInfoPage() {
   const { ownerData } = useAuth();
-  const [washers, setWashers] = useState<any[]>([]);
+  const [washers, setWashers] = useState<WasherData[]>([]);
   const [loading, setLoading] = useState(true);
   const [dormNames, setDormNames] = useState<Map<string, string>>(new Map());
 
   // State for Editing
-  const [editingWasher, setEditingWasher] = useState<any | null>(null);
+  const [editingWasher, setEditingWasher] = useState<WasherData | null>(null);
   const [editForm, setEditForm] = useState({
     Washer_name: '',
     Washer_type: '',
@@ -29,7 +30,7 @@ export default function WasherInfoPage() {
       try {
         const dormsQ = query(collection(db, 'DORMITORY'), where('Owner_ID', '==', ownerData.id));
         const dormsSnapshot = await getDocs(dormsQ);
-        const dormIds = dormsSnapshot.docs.map(doc => doc.id);
+        const dormIds = dormsSnapshot.docs.map(d => d.id);
         
         const namesMap = new Map();
         dormsSnapshot.docs.forEach(d => namesMap.set(d.id, d.data().Dormitory_name));
@@ -47,9 +48,9 @@ export default function WasherInfoPage() {
           const washerList = snapshot.docs.map(document => ({
             id: document.id,
             ...document.data()
-          }));
+          } as WasherData));
           
-          washerList.sort((a: any, b: any) => 
+          washerList.sort((a, b) => 
             String(a.Washer_name || "").localeCompare(String(b.Washer_name || ""))
           );
           
@@ -70,7 +71,7 @@ export default function WasherInfoPage() {
     };
   }, [ownerData?.id]);
 
-  const toggleStatus = async (washer: any) => {
+  const toggleStatus = async (washer: WasherData) => {
     const newStatus = washer.Washer_status === 'ready' ? 'maintenance' : 'ready';
     const confirmMsg = newStatus === 'maintenance' 
       ? `คุณต้องการปิดปรับปรุง ${washer.Washer_name} ใช่หรือไม่?`
@@ -88,7 +89,7 @@ export default function WasherInfoPage() {
     }
   };
 
-  const handleEditClick = (washer: any) => {
+  const handleEditClick = (washer: WasherData) => {
     setEditingWasher(washer);
     setEditForm({
       Washer_name: washer.Washer_name || '',

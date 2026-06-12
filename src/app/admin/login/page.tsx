@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { loginUser, logoutUser } from "@/services/auth";
-import { auth, db } from "@/lib/firebase";
+import { db } from "@/lib/firebase";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import "@/components/styles/login.css";
 
@@ -35,9 +35,10 @@ export default function AdminLoginPage() {
         // เป็น Admin ให้ไปที่ Dashboard ของ Admin
         router.push('/admin/dashboard');
       }
-    } catch (error: any) {
-      console.error("Admin Login Error:", error);
-      if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
+    } catch (err: unknown) {
+      console.error("Admin Login Error:", err);
+      if (err && typeof err === 'object' && 'code' in err && 
+          (err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential')) {
         setError('อีเมลหรือรหัสผ่านไม่ถูกต้อง');
       } else {
         setError('เกิดข้อผิดพลาดในการเข้าสู่ระบบ');

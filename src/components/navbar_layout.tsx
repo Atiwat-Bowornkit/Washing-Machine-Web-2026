@@ -12,7 +12,6 @@ interface NavbarLayoutProps {
 }
 
 export default function NavbarLayout({ children }: NavbarLayoutProps) {
-  const router = useRouter();
   const pathname = usePathname();
   const { user, ownerData, adminData, isAdmin } = useAuth();
 

@@ -7,6 +7,7 @@ import { collection, getDocs, query, where, doc, updateDoc, deleteDoc, onSnapsho
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
 import { adminCreateAccount } from '@/services/auth';
+import { OwnerData, DormitoryData, WasherData } from '@/types/database';
 
 type ViewLevel = 'owners' | 'dorms' | 'washers';
 
@@ -17,21 +18,21 @@ export default function AdminDashboardPage() {
   
   // Navigation State
   const [viewLevel, setViewLevel] = useState<ViewLevel>('owners');
-  const [selectedOwner, setSelectedOwner] = useState<any>(null);
-  const [selectedDorm, setSelectedDorm] = useState<any>(null);
+  const [selectedOwner, setSelectedOwner] = useState<OwnerData | null>(null);
+  const [selectedDorm, setSelectedDorm] = useState<DormitoryData | null>(null);
   
   // Data State
-  const [owners, setOwners] = useState<any[]>([]);
-  const [dorms, setDorms] = useState<any[]>([]);
-  const [washers, setWashers] = useState<any[]>([]);
+  const [owners, setOwners] = useState<OwnerData[]>([]);
+  const [dorms, setDorms] = useState<DormitoryData[]>([]);
+  const [washers, setWashers] = useState<WasherData[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'add' | 'edit'>('add');
   const [editType, setEditType] = useState<ViewLevel | null>(null);
-  const [editItem, setEditItem] = useState<any>(null);
-  const [formData, setFormData] = useState<any>({});
+  const [editItem, setEditItem] = useState<OwnerData | DormitoryData | WasherData | null>(null);
+  const [formData, setFormData] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Stats Fetch
@@ -64,19 +65,19 @@ export default function AdminDashboardPage() {
 
     if (viewLevel === 'owners') {
       unsubscribe = onSnapshot(collection(db, 'OWNER'), (snapshot) => {
-        setOwners(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        setOwners(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as OwnerData)));
         setDataLoading(false);
       });
     } else if (viewLevel === 'dorms' && selectedOwner) {
       const q = query(collection(db, 'DORMITORY'), where('Owner_ID', '==', selectedOwner.id));
       unsubscribe = onSnapshot(q, (snapshot) => {
-        setDorms(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        setDorms(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as DormitoryData)));
         setDataLoading(false);
       });
     } else if (viewLevel === 'washers' && selectedDorm) {
       const q = query(collection(db, 'WASHER'), where('Dormitory_ID', '==', selectedDorm.id));
       unsubscribe = onSnapshot(q, (snapshot) => {
-        setWashers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        setWashers(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as WasherData)));
         setDataLoading(false);
       });
     }
@@ -85,8 +86,8 @@ export default function AdminDashboardPage() {
   }, [viewLevel, selectedOwner, selectedDorm, loading, adminData]);
 
   // Actions
-  const handleOwnerClick = (owner: any) => { setSelectedOwner(owner); setViewLevel('dorms'); };
-  const handleDormClick = (dorm: any) => { setSelectedDorm(dorm); setViewLevel('washers'); };
+  const handleOwnerClick = (owner: OwnerData) => { setSelectedOwner(owner); setViewLevel('dorms'); };
+  const handleDormClick = (dorm: DormitoryData) => { setSelectedDorm(dorm); setViewLevel('washers'); };
   const navigateBack = (level: ViewLevel) => {
     if (level === 'owners') { setSelectedOwner(null); setSelectedDorm(null); }
     else if (level === 'dorms') { setSelectedDorm(null); }
@@ -107,16 +108,19 @@ export default function AdminDashboardPage() {
     setIsModalOpen(true);
   };
 
-  const openEditModal = (item: any, type: ViewLevel) => {
+  const openEditModal = (item: OwnerData | DormitoryData | WasherData, type: ViewLevel) => {
     setModalMode('edit');
     setEditItem(item);
     setEditType(type);
     if (type === 'owners') {
-      setFormData({ name: item.Owner_name, tel: item.Owner_tel || '', address: item.Owner_address || '' });
+      const owner = item as OwnerData;
+      setFormData({ name: owner.Owner_name, tel: owner.Owner_tel || '', address: owner.Owner_address || '' });
     } else if (type === 'dorms') {
-      setFormData({ name: item.Dormitory_name, address: item.Dormitory_address || '' });
+      const dorm = item as DormitoryData;
+      setFormData({ name: dorm.Dormitory_name, address: dorm.Dormitory_address || '' });
     } else if (type === 'washers') {
-      setFormData({ name: item.Washer_name, type: item.Washer_type, price: item.Washer_price, status: item.Washer_status });
+      const washer = item as WasherData;
+      setFormData({ name: washer.Washer_name, type: washer.Washer_type, price: washer.Washer_price.toString(), status: washer.Washer_status });
     }
     setIsModalOpen(true);
   };
@@ -126,15 +130,15 @@ export default function AdminDashboardPage() {
     setIsSubmitting(true);
     try {
       if (modalMode === 'edit') {
-        if (editType === 'owners') {
+        if (editType === 'owners' && editItem) {
           await updateDoc(doc(db, "OWNER", editItem.id), {
             Owner_name: formData.name, Owner_tel: formData.tel, Owner_address: formData.address
           });
-        } else if (editType === 'dorms') {
+        } else if (editType === 'dorms' && editItem) {
           await updateDoc(doc(db, "DORMITORY", editItem.id), {
             Dormitory_name: formData.name, Dormitory_address: formData.address
           });
-        } else if (editType === 'washers') {
+        } else if (editType === 'washers' && editItem) {
           await updateDoc(doc(db, "WASHER", editItem.id), {
             Washer_name: formData.name, Washer_type: formData.type, 
             Washer_price: Number(formData.price), Washer_status: formData.status
@@ -151,13 +155,13 @@ export default function AdminDashboardPage() {
             Owner_tel: formData.tel,
             Owner_address: formData.address
           });
-        } else if (editType === 'dorms') {
+        } else if (editType === 'dorms' && selectedOwner) {
           await addDoc(collection(db, "DORMITORY"), {
             Dormitory_name: formData.name,
             Dormitory_address: formData.address,
             Owner_ID: selectedOwner.id
           });
-        } else if (editType === 'washers') {
+        } else if (editType === 'washers' && selectedDorm) {
           await addDoc(collection(db, "WASHER"), {
             Washer_name: formData.name,
             Washer_type: formData.type,
@@ -169,17 +173,19 @@ export default function AdminDashboardPage() {
         alert('เพิ่มข้อมูลสำเร็จ');
       }
       setIsModalOpen(false);
-    } catch (error: any) {
-      console.error("Error saving:", error);
-      alert('เกิดข้อผิดพลาด: ' + (error.message || 'ไม่สามารถดำเนินการได้'));
+    } catch (err: unknown) {
+      console.error("Error saving:", err);
+      alert('เกิดข้อผิดพลาด: ' + (err instanceof Error ? err.message : 'ไม่สามารถดำเนินการได้'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleDelete = async (item: any, type: ViewLevel) => {
-    const confirmMsg = type === 'owners' ? `ลบเจ้าของ ${item.Owner_name}?` : 
-                       type === 'dorms' ? `ลบหอพัก ${item.Dormitory_name}?` : `ลบเครื่อง ${item.Washer_name}?`;
+  const handleDelete = async (item: OwnerData | DormitoryData | WasherData, type: ViewLevel) => {
+    const name = type === 'owners' ? (item as OwnerData).Owner_name : 
+                 type === 'dorms' ? (item as DormitoryData).Dormitory_name : (item as WasherData).Washer_name;
+    const confirmMsg = type === 'owners' ? `ลบเจ้าของ ${name}?` : 
+                       type === 'dorms' ? `ลบหอพัก ${name}?` : `ลบเครื่อง ${name}?`;
     if (window.confirm(confirmMsg)) {
       try {
         const collectionName = type === 'owners' ? 'OWNER' : type === 'dorms' ? 'DORMITORY' : 'WASHER';
