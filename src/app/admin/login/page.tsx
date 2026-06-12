@@ -51,9 +51,9 @@ export default function AdminLoginPage() {
     <div className="login-wrapper">
       <div className="login-box">
         <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-          <i className="fa-solid fa-user-shield" style={{ fontSize: '48px', color: '#8b5cf6' }}></i>
+          
         </div>
-        <h1 className="login-head">Admin Portal</h1>
+        <h1 className="login-head">Admin Login</h1>
 
         {error && (
           <div className="error">{error}</div>
