@@ -23,7 +23,8 @@ export default function NavbarLayout({ children }: NavbarLayoutProps) {
       console.log("Attempting to sign out...");
       await logoutUser();
       console.log("Sign out successful");
-      // ไม่ต้อง router.push เอง เพราะ AuthContext จะตรวจพบว่า user เป็น null แล้วพาไปหน้า /login ให้อัตโนมัติ
+      // ใช้ window.location.href เพื่อล้าง State ทั้งหมดและกลับไปหน้า login อย่างแน่นอน
+      window.location.href = '/login';
     } catch (error) {
       console.error("Logout Error:", error);
       alert("เกิดข้อผิดพลาดในการออกจากระบบ: " + (error instanceof Error ? error.message : "ไม่ทราบสาเหตุ"));
