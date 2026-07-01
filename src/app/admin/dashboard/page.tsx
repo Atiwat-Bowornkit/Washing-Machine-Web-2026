@@ -1,7 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import '@/components/styles/dashboard.css';
 import '@/components/styles/report.css'; 
 import { collection, getDocs, query, where, doc, updateDoc, deleteDoc, onSnapshot, addDoc, setDoc } from 'firebase/firestore';
@@ -28,6 +28,8 @@ export default function AdminDashboardPage() {
   const [washers, setWashers] = useState<WasherData[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
 
+  const mapRef = useRef<any>(null);
+  const markerRef = useRef<any>(null);
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'add' | 'edit'>('add');
@@ -124,11 +126,19 @@ export default function AdminDashboardPage() {
       const mapContainer = document.getElementById('admin-dorm-map');
       if (!mapContainer) return;
 
-      const defaultLat = formData.lat ? Number(formData.lat) : 13.7563;
-      const defaultLng = formData.lng ? Number(formData.lng) : 100.5018;
-      const zoomLevel = formData.lat ? 16 : 10;
+      const initialLat = formData.lat;
+      const initialLng = formData.lng;
+      const hasCoordinates = !!(initialLat && initialLng);
 
-      mapInstance = L.map('admin-dorm-map').setView([defaultLat, defaultLng], zoomLevel);
+      const defaultLat = 13.7563;
+      const defaultLng = 100.5018;
+
+      const mapLat = hasCoordinates ? Number(initialLat) : defaultLat;
+      const mapLng = hasCoordinates ? Number(initialLng) : defaultLng;
+      const zoomLevel = hasCoordinates ? 16 : 10;
+
+      mapInstance = L.map('admin-dorm-map').setView([mapLat, mapLng], zoomLevel);
+      mapRef.current = mapInstance;
 
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; OpenStreetMap contributors'
@@ -141,17 +151,49 @@ export default function AdminDashboardPage() {
         shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
       });
 
-      if (formData.lat && formData.lng) {
-        markerInstance = L.marker([defaultLat, defaultLng], { draggable: true }).addTo(mapInstance);
-        
-        markerInstance.on('dragend', () => {
-          const position = markerInstance.getLatLng();
-          setFormData(prev => ({
-            ...prev,
-            lat: position.lat.toFixed(6),
-            lng: position.lng.toFixed(6)
-          }));
-        });
+      const updateMarker = (latVal: number, lngVal: number) => {
+        if (markerInstance) {
+          markerInstance.setLatLng([latVal, lngVal]);
+        } else {
+          markerInstance = L.marker([latVal, lngVal], { draggable: true }).addTo(mapInstance);
+          markerInstance.on('dragend', () => {
+            const position = markerInstance.getLatLng();
+            setFormData(prev => ({
+              ...prev,
+              lat: position.lat.toFixed(6),
+              lng: position.lng.toFixed(6)
+            }));
+          });
+        }
+        markerRef.current = markerInstance;
+      };
+
+      if (hasCoordinates) {
+        updateMarker(mapLat, mapLng);
+      } else {
+        if (navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (position) => {
+              const currentLat = parseFloat(position.coords.latitude.toFixed(6));
+              const currentLng = parseFloat(position.coords.longitude.toFixed(6));
+              
+              setFormData(prev => ({
+                ...prev,
+                lat: currentLat.toString(),
+                lng: currentLng.toString()
+              }));
+
+              if (mapInstance) {
+                mapInstance.setView([currentLat, currentLng], 16);
+                updateMarker(currentLat, currentLng);
+              }
+            },
+            (error) => {
+              console.log("Geolocation error:", error);
+            },
+            { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
+          );
+        }
       }
 
       mapInstance.on('click', (e: any) => {
@@ -178,6 +220,7 @@ export default function AdminDashboardPage() {
             }));
           });
         }
+        markerRef.current = markerInstance;
       });
     };
 
@@ -190,9 +233,54 @@ export default function AdminDashboardPage() {
       if (mapInstance) {
         mapInstance.remove();
       }
+      mapRef.current = null;
+      markerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isModalOpen, editType]);
+
+  const handleGetCurrentLocation = () => {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const lat = parseFloat(position.coords.latitude.toFixed(6));
+          const lng = parseFloat(position.coords.longitude.toFixed(6));
+          
+          setFormData(prev => ({
+            ...prev,
+            lat: lat.toString(),
+            lng: lng.toString()
+          }));
+
+          const map = mapRef.current;
+          const L = (window as any).L;
+          if (map && L) {
+            map.setView([lat, lng], 16);
+            if (markerRef.current) {
+              markerRef.current.setLatLng([lat, lng]);
+            } else {
+              const marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+              marker.on('dragend', () => {
+                const pos = marker.getLatLng();
+                setFormData(prev => ({
+                  ...prev,
+                  lat: pos.lat.toFixed(6),
+                  lng: pos.lng.toFixed(6)
+                }));
+              });
+              markerRef.current = marker;
+            }
+          }
+        },
+        (error) => {
+          alert("ไม่สามารถเข้าถึงตำแหน่งของคุณได้: " + error.message);
+        },
+        { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
+      );
+    } else {
+      alert("เบราว์เซอร์ของคุณไม่สนับสนุนการระบุตำแหน่ง");
+    }
+  };
 
   // CRUD Functions
   const openAddModal = () => {
@@ -576,7 +664,15 @@ export default function AdminDashboardPage() {
                           onChange={e => setFormData({...formData, lng: e.target.value})}
                         />
                       </div>
-                      <p style={{ fontSize: '11px', color: '#64748b', margin: '4px 0 0 0' }}>คลิกหรือลากพินบนแผนที่เพื่อระบุตำแหน่งพิกัด</p>
+                      <button
+                        type="button"
+                        onClick={handleGetCurrentLocation}
+                        className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-600 font-bold rounded-xl text-sm transition-all shadow-sm"
+                        style={{ marginTop: '8px', cursor: 'pointer' }}
+                      >
+                        <i className="fa-solid fa-location-crosshairs text-blue-500"></i> ใช้ตำแหน่งปัจจุบันของฉัน
+                      </button>
+                      <p style={{ fontSize: '11px', color: '#64748b', margin: '4px 0 0 0' }}>หรือคลิก/ลากพินบนแผนที่เพื่อระบุตำแหน่งพิกัด</p>
                       <div 
                         id="admin-dorm-map" 
                         style={{ 

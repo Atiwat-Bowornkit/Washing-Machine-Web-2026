@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useAuth } from "@/services/AuthContext";
 import { collection, query, where, getDocs, doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -30,6 +30,8 @@ export default function ProfilePage() {
   });
 
   // State for Editing Dormitories
+  const mapRef = useRef<any>(null);
+  const markerRef = useRef<any>(null);
   const [editingDorm, setEditingDorm] = useState<DormitoryData | null>(null);
   const [dormForm, setDormForm] = useState({
     Dormitory_name: "",
@@ -111,11 +113,19 @@ export default function ProfilePage() {
       const mapContainer = document.getElementById('dorm-edit-map');
       if (!mapContainer) return;
 
-      const defaultLat = dormForm.Dormitory_lat || 13.7563;
-      const defaultLng = dormForm.Dormitory_lng || 100.5018;
-      const zoomLevel = dormForm.Dormitory_lat ? 16 : 10;
+      const initialLat = dormForm.Dormitory_lat;
+      const initialLng = dormForm.Dormitory_lng;
+      const hasCoordinates = !!(initialLat && initialLng);
 
-      mapInstance = L.map('dorm-edit-map').setView([defaultLat, defaultLng], zoomLevel);
+      const defaultLat = 13.7563;
+      const defaultLng = 100.5018;
+
+      const mapLat = initialLat || defaultLat;
+      const mapLng = initialLng || defaultLng;
+      const zoomLevel = hasCoordinates ? 16 : 10;
+
+      mapInstance = L.map('dorm-edit-map').setView([mapLat, mapLng], zoomLevel);
+      mapRef.current = mapInstance;
 
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; OpenStreetMap contributors'
@@ -128,17 +138,49 @@ export default function ProfilePage() {
         shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
       });
 
-      if (dormForm.Dormitory_lat && dormForm.Dormitory_lng) {
-        markerInstance = L.marker([defaultLat, defaultLng], { draggable: true }).addTo(mapInstance);
-        
-        markerInstance.on('dragend', () => {
-          const position = markerInstance.getLatLng();
-          setDormForm(prev => ({
-            ...prev,
-            Dormitory_lat: parseFloat(position.lat.toFixed(6)),
-            Dormitory_lng: parseFloat(position.lng.toFixed(6))
-          }));
-        });
+      const updateMarker = (latVal: number, lngVal: number) => {
+        if (markerInstance) {
+          markerInstance.setLatLng([latVal, lngVal]);
+        } else {
+          markerInstance = L.marker([latVal, lngVal], { draggable: true }).addTo(mapInstance);
+          markerInstance.on('dragend', () => {
+            const position = markerInstance.getLatLng();
+            setDormForm(prev => ({
+              ...prev,
+              Dormitory_lat: parseFloat(position.lat.toFixed(6)),
+              Dormitory_lng: parseFloat(position.lng.toFixed(6))
+            }));
+          });
+        }
+        markerRef.current = markerInstance;
+      };
+
+      if (hasCoordinates) {
+        updateMarker(mapLat, mapLng);
+      } else {
+        if (navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (position) => {
+              const currentLat = parseFloat(position.coords.latitude.toFixed(6));
+              const currentLng = parseFloat(position.coords.longitude.toFixed(6));
+              
+              setDormForm(prev => ({
+                ...prev,
+                Dormitory_lat: currentLat,
+                Dormitory_lng: currentLng
+              }));
+
+              if (mapInstance) {
+                mapInstance.setView([currentLat, currentLng], 16);
+                updateMarker(currentLat, currentLng);
+              }
+            },
+            (error) => {
+              console.log("Geolocation error:", error);
+            },
+            { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
+          );
+        }
       }
 
       mapInstance.on('click', (e: any) => {
@@ -165,6 +207,7 @@ export default function ProfilePage() {
             }));
           });
         }
+        markerRef.current = markerInstance;
       });
     };
 
@@ -177,9 +220,54 @@ export default function ProfilePage() {
       if (mapInstance) {
         mapInstance.remove();
       }
+      mapRef.current = null;
+      markerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingDorm]);
+
+  const handleGetCurrentLocation = () => {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const lat = parseFloat(position.coords.latitude.toFixed(6));
+          const lng = parseFloat(position.coords.longitude.toFixed(6));
+          
+          setDormForm(prev => ({
+            ...prev,
+            Dormitory_lat: lat,
+            Dormitory_lng: lng
+          }));
+
+          const map = mapRef.current;
+          const L = (window as any).L;
+          if (map && L) {
+            map.setView([lat, lng], 16);
+            if (markerRef.current) {
+              markerRef.current.setLatLng([lat, lng]);
+            } else {
+              const marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+              marker.on('dragend', () => {
+                const pos = marker.getLatLng();
+                setDormForm(prev => ({
+                  ...prev,
+                  Dormitory_lat: parseFloat(pos.lat.toFixed(6)),
+                  Dormitory_lng: parseFloat(pos.lng.toFixed(6))
+                }));
+              });
+              markerRef.current = marker;
+            }
+          }
+        },
+        (error) => {
+          alert("ไม่สามารถเข้าถึงตำแหน่งของคุณได้: " + error.message);
+        },
+        { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
+      );
+    } else {
+      alert("เบราว์เซอร์ของคุณไม่สนับสนุนการระบุตำแหน่ง");
+    }
+  };
 
   const handleSave = async () => {
     const currentData = isAdmin ? adminData : ownerData;
@@ -611,7 +699,15 @@ export default function ProfilePage() {
                     onChange={(e) => setDormForm({...dormForm, Dormitory_lng: e.target.value ? Number(e.target.value) : null})}
                   />
                 </div>
-                <p className="text-xs text-gray-500">คลิกหรือลากพินบนแผนที่เพื่อระบุตำแหน่งพิกัดหอพัก</p>
+                <button
+                  type="button"
+                  onClick={handleGetCurrentLocation}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-600 font-bold rounded-xl text-sm transition-all shadow-sm"
+                  style={{ marginTop: '4px' }}
+                >
+                  <i className="fa-solid fa-location-crosshairs text-blue-500"></i> ใช้ตำแหน่งปัจจุบันของฉัน
+                </button>
+                <p className="text-xs text-gray-500">หรือคลิก/ลากพินบนแผนที่เพื่อระบุตำแหน่งพิกัดหอพัก</p>
                 <div 
                   id="dorm-edit-map" 
                   style={{ 
