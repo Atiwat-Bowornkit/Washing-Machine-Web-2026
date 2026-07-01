@@ -1,7 +1,7 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
-// สามารถ import บริการอื่นๆ เพิ่มเติมได้ เช่น getStorage
+import { getStorage } from "firebase/storage";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -24,5 +24,6 @@ const secondaryApp = !getApps().find(a => a.name === 'secondary')
 const auth = getAuth(app);
 const secondaryAuth = getAuth(secondaryApp);
 const db = getFirestore(app);
+const storage = getStorage(app);
 
-export { app, auth, db, secondaryAuth };
+export { app, auth, db, secondaryAuth, storage };

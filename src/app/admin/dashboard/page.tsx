@@ -1,4 +1,5 @@
 'use client';
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import React, { useState, useEffect } from 'react';
 import '@/components/styles/dashboard.css';
@@ -94,6 +95,105 @@ export default function AdminDashboardPage() {
     setViewLevel(level);
   };
 
+  useEffect(() => {
+    if (!isModalOpen || editType !== 'dorms') return;
+
+    let mapInstance: any = null;
+    let markerInstance: any = null;
+
+    const initMap = async () => {
+      const loadLeaflet = () => {
+        return new Promise<any>((resolve) => {
+          if ((window as any).L) {
+            resolve((window as any).L);
+            return;
+          }
+          const link = document.createElement('link');
+          link.rel = 'stylesheet';
+          link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+          document.head.appendChild(link);
+
+          const script = document.createElement('script');
+          script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+          script.onload = () => resolve((window as any).L);
+          document.head.appendChild(script);
+        });
+      };
+
+      const L = await loadLeaflet();
+      const mapContainer = document.getElementById('admin-dorm-map');
+      if (!mapContainer) return;
+
+      const defaultLat = formData.lat ? Number(formData.lat) : 13.7563;
+      const defaultLng = formData.lng ? Number(formData.lng) : 100.5018;
+      const zoomLevel = formData.lat ? 16 : 10;
+
+      mapInstance = L.map('admin-dorm-map').setView([defaultLat, defaultLng], zoomLevel);
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(mapInstance);
+
+      delete L.Icon.Default.prototype._getIconUrl;
+      L.Icon.Default.mergeOptions({
+        iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
+        iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+        shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+      });
+
+      if (formData.lat && formData.lng) {
+        markerInstance = L.marker([defaultLat, defaultLng], { draggable: true }).addTo(mapInstance);
+        
+        markerInstance.on('dragend', () => {
+          const position = markerInstance.getLatLng();
+          setFormData(prev => ({
+            ...prev,
+            lat: position.lat.toFixed(6),
+            lng: position.lng.toFixed(6)
+          }));
+        });
+      }
+
+      mapInstance.on('click', (e: any) => {
+        const { lat, lng } = e.latlng;
+        const newLat = lat.toFixed(6);
+        const newLng = lng.toFixed(6);
+
+        setFormData(prev => ({
+          ...prev,
+          lat: newLat,
+          lng: newLng
+        }));
+
+        if (markerInstance) {
+          markerInstance.setLatLng([lat, lng]);
+        } else {
+          markerInstance = L.marker([lat, lng], { draggable: true }).addTo(mapInstance);
+          markerInstance.on('dragend', () => {
+            const position = markerInstance.getLatLng();
+            setFormData(prev => ({
+              ...prev,
+              lat: position.lat.toFixed(6),
+              lng: position.lng.toFixed(6)
+            }));
+          });
+        }
+      });
+    };
+
+    const timer = setTimeout(() => {
+      initMap();
+    }, 300);
+
+    return () => {
+      clearTimeout(timer);
+      if (mapInstance) {
+        mapInstance.remove();
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isModalOpen, editType]);
+
   // CRUD Functions
   const openAddModal = () => {
     setModalMode('add');
@@ -101,7 +201,7 @@ export default function AdminDashboardPage() {
     if (viewLevel === 'owners') {
       setFormData({ name: '', email: '', password: '', tel: '', address: '' });
     } else if (viewLevel === 'dorms') {
-      setFormData({ name: '', address: '' });
+      setFormData({ name: '', address: '', image: '', lat: '', lng: '' });
     } else if (viewLevel === 'washers') {
       setFormData({ name: '', type: 'ฝาหน้า', price: '30', status: 'ready' });
     }
@@ -117,7 +217,7 @@ export default function AdminDashboardPage() {
       setFormData({ name: owner.Owner_name, tel: owner.Owner_tel || '', address: owner.Owner_address || '' });
     } else if (type === 'dorms') {
       const dorm = item as DormitoryData;
-      setFormData({ name: dorm.Dormitory_name, address: dorm.Dormitory_address || '' });
+      setFormData({ name: dorm.Dormitory_name, address: dorm.Dormitory_address || '', image: dorm.Dormitory_image_url || '', lat: dorm.Dormitory_lat?.toString() || '', lng: dorm.Dormitory_lng?.toString() || '' });
     } else if (type === 'washers') {
       const washer = item as WasherData;
       setFormData({ name: washer.Washer_name, type: washer.Washer_type, price: washer.Washer_price.toString(), status: washer.Washer_status });
@@ -136,7 +236,11 @@ export default function AdminDashboardPage() {
           });
         } else if (editType === 'dorms' && editItem) {
           await updateDoc(doc(db, "DORMITORY", editItem.id), {
-            Dormitory_name: formData.name, Dormitory_address: formData.address
+            Dormitory_name: formData.name, 
+            Dormitory_address: formData.address,
+            Dormitory_image_url: formData.image.trim() || null,
+            Dormitory_lat: formData.lat ? Number(formData.lat) : null,
+            Dormitory_lng: formData.lng ? Number(formData.lng) : null
           });
         } else if (editType === 'washers' && editItem) {
           await updateDoc(doc(db, "WASHER", editItem.id), {
@@ -159,7 +263,10 @@ export default function AdminDashboardPage() {
           await addDoc(collection(db, "DORMITORY"), {
             Dormitory_name: formData.name,
             Dormitory_address: formData.address,
-            Owner_ID: selectedOwner.id
+            Owner_ID: selectedOwner.id,
+            Dormitory_image_url: formData.image.trim() || null,
+            Dormitory_lat: formData.lat ? Number(formData.lat) : null,
+            Dormitory_lng: formData.lng ? Number(formData.lng) : null
           });
         } else if (editType === 'washers' && selectedDorm) {
           await addDoc(collection(db, "WASHER"), {
@@ -323,7 +430,22 @@ export default function AdminDashboardPage() {
                     ))}
                     {viewLevel === 'dorms' && dorms.map(dorm => (
                       <tr key={dorm.id} className="report-tr">
-                        <td className="report-td" style={{ fontWeight: '600' }}>{dorm.Dormitory_name}</td>
+                        <td className="report-td" style={{ fontWeight: '600' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            {dorm.Dormitory_image_url ? (
+                              <img 
+                                src={dorm.Dormitory_image_url} 
+                                alt={dorm.Dormitory_name} 
+                                style={{ width: '40px', height: '40px', objectFit: 'cover', borderRadius: '8px', border: '1px solid #cbd5e1' }} 
+                              />
+                            ) : (
+                              <div style={{ width: '40px', height: '40px', backgroundColor: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px', border: '1px solid #cbd5e1', color: '#94a3b8' }}>
+                                <i className="fa-solid fa-image" style={{ fontSize: '16px' }}></i>
+                              </div>
+                            )}
+                            <span>{dorm.Dormitory_name}</span>
+                          </div>
+                        </td>
                         <td className="report-td">{dorm.Dormitory_address || '-'}</td>
                         <td className="report-td" style={{ textAlign: 'center' }}>
                           <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', alignItems: 'center' }}>
@@ -366,7 +488,7 @@ export default function AdminDashboardPage() {
       {/* Edit/Add Modal */}
       {isModalOpen && (
         <div className="modal-overlay" onClick={() => setIsModalOpen(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '450px' }}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '450px', overflowY: 'auto', maxHeight: '90vh' }}>
             <div className="modal-header">
               <h2>{modalMode === 'add' ? 'เพิ่ม' : 'แก้ไข'}ข้อมูล{editType === 'owners' ? 'เจ้าของ' : editType === 'dorms' ? 'หอพัก' : 'เครื่องซักผ้า'}</h2>
               <button className="close-btn" onClick={() => setIsModalOpen(false)}>×</button>
@@ -404,10 +526,70 @@ export default function AdminDashboardPage() {
                 )}
 
                 {editType === 'dorms' && (
-                  <div className="form-group">
-                    <label className="form-label">ที่อยู่หอพัก</label>
-                    <textarea className="form-input" value={formData.address || ''} onChange={e => setFormData({...formData, address: e.target.value})} />
-                  </div>
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">ที่อยู่หอพัก</label>
+                      <textarea className="form-input" value={formData.address || ''} onChange={e => setFormData({...formData, address: e.target.value})} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Dormitory_image_url</label>
+                      <input 
+                        type="text" 
+                        className="form-input" 
+                        value={formData.image || ''} 
+                        onChange={e => setFormData({...formData, image: e.target.value})} 
+                        placeholder="เช่น /picture/dorm.jpg หรือ https://example.com/image.jpg"
+                      />
+                      {formData.image && (
+                        <div style={{ marginTop: '8px', width: '100%', height: '160px', borderRadius: '8px', overflow: 'hidden', border: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
+                          <img 
+                            src={formData.image} 
+                            alt="Preview" 
+                            style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).src = "https://placehold.co/600x400/f1f5f9/94a3b8?text=Image+Not+Found";
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">ตำแหน่งพิกัดหอพัก (ละติจูด, ลองจิจูด)</label>
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <input 
+                          type="number"
+                          step="any"
+                          placeholder="Latitude"
+                          className="form-input"
+                          style={{ flex: 1 }}
+                          value={formData.lat || ''}
+                          onChange={e => setFormData({...formData, lat: e.target.value})}
+                        />
+                        <input 
+                          type="number"
+                          step="any"
+                          placeholder="Longitude"
+                          className="form-input"
+                          style={{ flex: 1 }}
+                          value={formData.lng || ''}
+                          onChange={e => setFormData({...formData, lng: e.target.value})}
+                        />
+                      </div>
+                      <p style={{ fontSize: '11px', color: '#64748b', margin: '4px 0 0 0' }}>คลิกหรือลากพินบนแผนที่เพื่อระบุตำแหน่งพิกัด</p>
+                      <div 
+                        id="admin-dorm-map" 
+                        style={{ 
+                          height: '200px', 
+                          width: '100%', 
+                          borderRadius: '8px', 
+                          border: '1px solid #cbd5e1', 
+                          marginTop: '8px',
+                          zIndex: 1
+                        }}
+                      ></div>
+                    </div>
+                  </>
                 )}
 
                 {editType === 'washers' && (

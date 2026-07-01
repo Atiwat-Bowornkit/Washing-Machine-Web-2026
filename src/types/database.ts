@@ -24,6 +24,9 @@ export interface DormitoryData {
   Dormitory_name: string;
   Dormitory_address?: string;
   Owner_ID: string;
+  Dormitory_image_url?: string | null;
+  Dormitory_lat?: number | null;
+  Dormitory_lng?: number | null;
 }
 
 export interface WasherData {

@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/services/AuthContext";
@@ -27,6 +28,17 @@ export default function ProfilePage() {
     address: "",
     New_password: ""
   });
+
+  // State for Editing Dormitories
+  const [editingDorm, setEditingDorm] = useState<DormitoryData | null>(null);
+  const [dormForm, setDormForm] = useState({
+    Dormitory_name: "",
+    Dormitory_address: "",
+    Dormitory_image_url: "",
+    Dormitory_lat: null as number | null,
+    Dormitory_lng: null as number | null
+  });
+  const [isSavingDorm, setIsSavingDorm] = useState(false);
 
   useEffect(() => {
     const data = isAdmin ? adminData : ownerData;
@@ -69,6 +81,105 @@ export default function ProfilePage() {
 
     fetchExtraData();
   }, [ownerData?.id, authLoading, isAdmin]);
+
+  useEffect(() => {
+    if (!editingDorm) return;
+
+    let mapInstance: any = null;
+    let markerInstance: any = null;
+
+    const initMap = async () => {
+      const loadLeaflet = () => {
+        return new Promise<any>((resolve) => {
+          if ((window as any).L) {
+            resolve((window as any).L);
+            return;
+          }
+          const link = document.createElement('link');
+          link.rel = 'stylesheet';
+          link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+          document.head.appendChild(link);
+
+          const script = document.createElement('script');
+          script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+          script.onload = () => resolve((window as any).L);
+          document.head.appendChild(script);
+        });
+      };
+
+      const L = await loadLeaflet();
+      const mapContainer = document.getElementById('dorm-edit-map');
+      if (!mapContainer) return;
+
+      const defaultLat = dormForm.Dormitory_lat || 13.7563;
+      const defaultLng = dormForm.Dormitory_lng || 100.5018;
+      const zoomLevel = dormForm.Dormitory_lat ? 16 : 10;
+
+      mapInstance = L.map('dorm-edit-map').setView([defaultLat, defaultLng], zoomLevel);
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(mapInstance);
+
+      delete L.Icon.Default.prototype._getIconUrl;
+      L.Icon.Default.mergeOptions({
+        iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
+        iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+        shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+      });
+
+      if (dormForm.Dormitory_lat && dormForm.Dormitory_lng) {
+        markerInstance = L.marker([defaultLat, defaultLng], { draggable: true }).addTo(mapInstance);
+        
+        markerInstance.on('dragend', () => {
+          const position = markerInstance.getLatLng();
+          setDormForm(prev => ({
+            ...prev,
+            Dormitory_lat: parseFloat(position.lat.toFixed(6)),
+            Dormitory_lng: parseFloat(position.lng.toFixed(6))
+          }));
+        });
+      }
+
+      mapInstance.on('click', (e: any) => {
+        const { lat, lng } = e.latlng;
+        const newLat = parseFloat(lat.toFixed(6));
+        const newLng = parseFloat(lng.toFixed(6));
+
+        setDormForm(prev => ({
+          ...prev,
+          Dormitory_lat: newLat,
+          Dormitory_lng: newLng
+        }));
+
+        if (markerInstance) {
+          markerInstance.setLatLng([newLat, newLng]);
+        } else {
+          markerInstance = L.marker([newLat, newLng], { draggable: true }).addTo(mapInstance);
+          markerInstance.on('dragend', () => {
+            const position = markerInstance.getLatLng();
+            setDormForm(prev => ({
+              ...prev,
+              Dormitory_lat: parseFloat(position.lat.toFixed(6)),
+              Dormitory_lng: parseFloat(position.lng.toFixed(6))
+            }));
+          });
+        }
+      });
+    };
+
+    const timer = setTimeout(() => {
+      initMap();
+    }, 300);
+
+    return () => {
+      clearTimeout(timer);
+      if (mapInstance) {
+        mapInstance.remove();
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingDorm]);
 
   const handleSave = async () => {
     const currentData = isAdmin ? adminData : ownerData;
@@ -121,6 +232,54 @@ export default function ProfilePage() {
       alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleEditDormClick = (dorm: DormitoryData) => {
+    setEditingDorm(dorm);
+    setDormForm({
+      Dormitory_name: dorm.Dormitory_name || "",
+      Dormitory_address: dorm.Dormitory_address || "",
+      Dormitory_image_url: dorm.Dormitory_image_url || "",
+      Dormitory_lat: dorm.Dormitory_lat ?? null,
+      Dormitory_lng: dorm.Dormitory_lng ?? null
+    });
+  };
+
+  const handleSaveDormEdit = async () => {
+    if (!editingDorm) return;
+    if (!dormForm.Dormitory_name.trim()) {
+      alert("กรุณากรอกชื่อหอพัก");
+      return;
+    }
+    setIsSavingDorm(true);
+    try {
+      const dormRef = doc(db, 'DORMITORY', editingDorm.id);
+      const updateData = {
+        Dormitory_name: dormForm.Dormitory_name.trim(),
+        Dormitory_address: dormForm.Dormitory_address.trim(),
+        Dormitory_image_url: dormForm.Dormitory_image_url.trim() || null,
+        Dormitory_lat: dormForm.Dormitory_lat,
+        Dormitory_lng: dormForm.Dormitory_lng
+      };
+
+      await updateDoc(dormRef, updateData);
+
+      setDorms(prev => 
+        prev.map(d => 
+          d.id === editingDorm.id 
+            ? { ...d, ...updateData } 
+            : d
+        )
+      );
+
+      setEditingDorm(null);
+      alert("บันทึกข้อมูลหอพักเรียบร้อยแล้ว");
+    } catch (error) {
+      console.error("Error updating dormitory:", error);
+      alert("เกิดข้อผิดพลาดในการบันทึกข้อมูลหอพัก");
+    } finally {
+      setIsSavingDorm(false);
     }
   };
 
@@ -332,11 +491,32 @@ export default function ProfilePage() {
             ) : (
               <div className="grid grid-cols-1 gap-4">
                 {dorms.map((dorm) => (
-                  <div key={dorm.id} className="p-5 bg-slate-50 rounded-xl border border-slate-100 hover:border-blue-200 transition-colors">
-                    <h3 className="font-bold text-gray-800 text-lg mb-2">{dorm.Dormitory_name}</h3>
-                    <div className="flex items-start gap-2 text-gray-600 text-sm">
-                      <i className="fa-solid fa-location-dot mt-1 text-blue-500"></i>
-                      <p className="leading-relaxed">{dorm.Dormitory_address || "ไม่มีข้อมูลที่อยู่"}</p>
+                  <div key={dorm.id} className="p-5 bg-slate-50 rounded-xl border border-slate-100 hover:border-blue-200 transition-colors relative flex gap-4">
+                    {dorm.Dormitory_image_url ? (
+                      <img 
+                        src={dorm.Dormitory_image_url} 
+                        alt={dorm.Dormitory_name} 
+                        className="w-20 h-20 object-cover rounded-lg border border-gray-200 flex-shrink-0" 
+                      />
+                    ) : (
+                      <div className="w-20 h-20 bg-gray-200 flex items-center justify-center rounded-lg border border-gray-200 text-gray-400 flex-shrink-0">
+                        <i className="fa-solid fa-image text-2xl"></i>
+                      </div>
+                    )}
+                    <div className="flex-1">
+                      <div className="flex justify-between items-start mb-2">
+                        <h3 className="font-bold text-gray-800 text-lg">{dorm.Dormitory_name}</h3>
+                        <button 
+                          onClick={() => handleEditDormClick(dorm)}
+                          className="text-blue-600 hover:text-blue-800 text-sm font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <i className="fa-solid fa-pen-to-square"></i> แก้ไข
+                        </button>
+                      </div>
+                      <div className="flex items-start gap-2 text-gray-600 text-sm">
+                        <i className="fa-solid fa-location-dot mt-1 text-blue-500"></i>
+                        <p className="leading-relaxed">{dorm.Dormitory_address || "ไม่มีข้อมูลที่อยู่"}</p>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -346,6 +526,125 @@ export default function ProfilePage() {
         )}
 
       </div>
+
+      {/* Edit Dormitory Modal */}
+      {editingDorm && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl overflow-y-auto max-h-[90vh] animate-in fade-in zoom-in duration-200">
+            <div className="flex justify-between items-center px-6 py-4 border-b border-gray-100">
+              <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
+                <i className="fa-solid fa-building text-blue-500"></i>
+                แก้ไขข้อมูลหอพัก
+              </h2>
+              <button 
+                onClick={() => setEditingDorm(null)}
+                className="text-gray-400 hover:text-gray-600 text-2xl outline-none"
+              >
+                &times;
+              </button>
+            </div>
+            
+            <div className="p-6 flex flex-col gap-4">
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-semibold text-gray-600">ชื่อหอพัก</label>
+                <input 
+                  type="text"
+                  required
+                  className="w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-gray-700"
+                  value={dormForm.Dormitory_name}
+                  onChange={(e) => setDormForm({...dormForm, Dormitory_name: e.target.value})}
+                  placeholder="เช่น หอพักสตรีวิไล"
+                />
+              </div>
+              
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-semibold text-gray-600">ที่อยู่หอพัก</label>
+                <textarea 
+                  required
+                  className="w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none min-h-[80px] text-gray-700"
+                  value={dormForm.Dormitory_address}
+                  onChange={(e) => setDormForm({...dormForm, Dormitory_address: e.target.value})}
+                  placeholder="กรอกที่อยู่หอพักโดยละเอียด..."
+                />
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-semibold text-gray-600">Dormitory_image_url</label>
+                <input 
+                  type="text"
+                  className="w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-gray-700"
+                  value={dormForm.Dormitory_image_url}
+                  onChange={(e) => setDormForm({...dormForm, Dormitory_image_url: e.target.value})}
+                  placeholder="เช่น /picture/dorm.jpg หรือ https://example.com/image.jpg"
+                />
+                {dormForm.Dormitory_image_url && (
+                  <div className="mt-2 w-full h-40 rounded-xl overflow-hidden border border-gray-200 bg-gray-50">
+                    <img 
+                      src={dormForm.Dormitory_image_url} 
+                      alt="Dormitory Preview" 
+                      className="w-full h-full object-cover"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = "https://placehold.co/600x400/f1f5f9/94a3b8?text=Image+Not+Found";
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-semibold text-gray-600">ตำแหน่งพิกัดหอพัก (ละติจูด, ลองจิจูด)</label>
+                <div className="flex gap-2">
+                  <input 
+                    type="number"
+                    step="any"
+                    placeholder="Latitude (ละติจูด)"
+                    className="flex-1 p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-gray-700 text-sm"
+                    value={dormForm.Dormitory_lat ?? ""}
+                    onChange={(e) => setDormForm({...dormForm, Dormitory_lat: e.target.value ? Number(e.target.value) : null})}
+                  />
+                  <input 
+                    type="number"
+                    step="any"
+                    placeholder="Longitude (ลองจิจูด)"
+                    className="flex-1 p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-gray-700 text-sm"
+                    value={dormForm.Dormitory_lng ?? ""}
+                    onChange={(e) => setDormForm({...dormForm, Dormitory_lng: e.target.value ? Number(e.target.value) : null})}
+                  />
+                </div>
+                <p className="text-xs text-gray-500">คลิกหรือลากพินบนแผนที่เพื่อระบุตำแหน่งพิกัดหอพัก</p>
+                <div 
+                  id="dorm-edit-map" 
+                  style={{ 
+                    height: '220px', 
+                    width: '100%', 
+                    borderRadius: '12px', 
+                    border: '1px solid #cbd5e1', 
+                    marginTop: '4px',
+                    zIndex: 1
+                  }}
+                ></div>
+              </div>
+            </div>
+            
+            <div className="px-6 py-4 bg-gray-50 flex justify-end gap-3 border-t border-gray-100">
+              <button 
+                onClick={() => setEditingDorm(null)}
+                disabled={isSavingDorm}
+                className="px-5 py-2.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-600 font-bold rounded-xl transition-all disabled:opacity-50"
+              >
+                ยกเลิก
+              </button>
+              <button 
+                onClick={handleSaveDormEdit}
+                disabled={isSavingDorm || !dormForm.Dormitory_name.trim()}
+                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-lg shadow-blue-200 transition-all disabled:opacity-50"
+              >
+                {isSavingDorm ? "กำลังบันทึก..." : "บันทึกข้อมูล"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
