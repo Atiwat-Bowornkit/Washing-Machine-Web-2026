@@ -68,7 +68,7 @@
 .icon-reports { background-color: #fee2e2; color: #ef4444; }
 
 .stat-value {
-  font-size: 32px;
+  font-size: 50px;
   font-weight: 700;
   color: var(--text-main);
   margin: 0;
@@ -173,6 +173,8 @@
 }
 
 .washer-item-new {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -192,17 +194,18 @@
   border-color: var(--border);
 }
 
-.status-indicator {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  margin-bottom: 4px;
+.status-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
 }
 
-.indicator-ready { background-color: var(--success); box-shadow: 0 0 8px rgba(16, 185, 129, 0.4); }
-.indicator-busy { background-color: var(--warning); box-shadow: 0 0 8px rgba(245, 158, 11, 0.4); }
-.indicator-maintenance { background-color: var(--danger); box-shadow: 0 0 8px rgba(239, 68, 68, 0.4); }
-.indicator-offline { background-color: #94a3b8; box-shadow: 0 0 8px rgba(148, 163, 184, 0.4); }
+.status-bar-ready { background-color: var(--success); }
+.status-bar-busy { background-color: var(--warning); }
+.status-bar-maintenance { background-color: var(--danger); }
+.status-bar-offline { background-color: #94a3b8; }
 
 .washer-icon-wrapper {
   position: relative;

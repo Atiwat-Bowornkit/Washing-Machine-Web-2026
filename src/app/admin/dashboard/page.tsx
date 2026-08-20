@@ -4,11 +4,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import '@/components/styles/dashboard.css';
 import '@/components/styles/report.css'; 
-import { collection, getDocs, query, where, doc, updateDoc, deleteDoc, onSnapshot, addDoc, setDoc } from 'firebase/firestore';
+import { collection, getDocs, query, where, doc, updateDoc, deleteDoc, onSnapshot, addDoc, setDoc, GeoPoint, documentId } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
 import { adminCreateAccount } from '@/services/auth';
-import { OwnerData, DormitoryData, WasherData } from '@/types/database';
+import { OwnerData, DormitoryData, WasherData, parseWasherStatus, formatWasherStatusLabel } from '@/types/database';
+import { fetchOwnerDormitoryIds, extractCoordinates, fetchWasherTypesMap } from '@/lib/dormitoryUtils';
 
 type ViewLevel = 'owners' | 'dorms' | 'washers';
 
@@ -72,10 +73,41 @@ export default function AdminDashboardPage() {
         setDataLoading(false);
       });
     } else if (viewLevel === 'dorms' && selectedOwner) {
-      const q = query(collection(db, 'DORMITORY'), where('Owner_ID', '==', selectedOwner.id));
-      unsubscribe = onSnapshot(q, (snapshot) => {
-        setDorms(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as DormitoryData)));
-        setDataLoading(false);
+      const fetchOwnerDorms = async () => {
+        try {
+          const dormIds = await fetchOwnerDormitoryIds(selectedOwner.id);
+          if (dormIds.length === 0) {
+            setDorms([]);
+            setDataLoading(false);
+            return;
+          }
+          const dormList: DormitoryData[] = [];
+          for (let i = 0; i < dormIds.length; i += 30) {
+            const chunk = dormIds.slice(i, i + 30);
+            const dormsSnap = await getDocs(query(collection(db, 'DORMITORY'), where(documentId(), 'in', chunk)));
+            dormsSnap.forEach(d => {
+              const data = d.data() as DormitoryData;
+              const coords = extractCoordinates(data.Dormitory_location, data.Dormitory_lat, data.Dormitory_lng);
+              dormList.push({
+                ...data,
+                id: d.id,
+                Dormitory_lat: coords.lat,
+                Dormitory_lng: coords.lng
+              });
+            });
+          }
+          setDorms(dormList);
+        } catch (err) {
+          console.error("Error loading dorms:", err);
+        } finally {
+          setDataLoading(false);
+        }
+      };
+
+      fetchOwnerDorms();
+      // Listen to DORMITORY changes
+      unsubscribe = onSnapshot(collection(db, 'DORMITORY'), () => {
+        fetchOwnerDorms();
       });
     } else if (viewLevel === 'washers' && selectedDorm) {
       const q = query(collection(db, 'WASHER'), where('Dormitory_ID', '==', selectedDorm.id));
@@ -291,7 +323,7 @@ export default function AdminDashboardPage() {
     } else if (viewLevel === 'dorms') {
       setFormData({ name: '', address: '', image: '', lat: '', lng: '' });
     } else if (viewLevel === 'washers') {
-      setFormData({ name: '', type: 'ฝาหน้า', price: '30', status: 'ready' });
+      setFormData({ name: '', type: 'ฝาหน้า', price: '30', status: '0' });
     }
     setIsModalOpen(true);
   };
@@ -305,10 +337,22 @@ export default function AdminDashboardPage() {
       setFormData({ name: owner.Owner_name, tel: owner.Owner_tel || '', address: owner.Owner_address || '' });
     } else if (type === 'dorms') {
       const dorm = item as DormitoryData;
-      setFormData({ name: dorm.Dormitory_name, address: dorm.Dormitory_address || '', image: dorm.Dormitory_image_url || '', lat: dorm.Dormitory_lat?.toString() || '', lng: dorm.Dormitory_lng?.toString() || '' });
+      const coords = extractCoordinates(dorm.Dormitory_location, dorm.Dormitory_lat, dorm.Dormitory_lng);
+      setFormData({ 
+        name: dorm.Dormitory_name, 
+        address: dorm.Dormitory_address || '', 
+        image: dorm.Dormitory_image_url || '', 
+        lat: coords.lat?.toString() || '', 
+        lng: coords.lng?.toString() || '' 
+      });
     } else if (type === 'washers') {
       const washer = item as WasherData;
-      setFormData({ name: washer.Washer_name, type: washer.Washer_type, price: washer.Washer_price.toString(), status: washer.Washer_status });
+      setFormData({ 
+        name: washer.Washer_name, 
+        type: washer.Washer_type || 'ฝาหน้า', 
+        price: washer.Washer_price?.toString() || '30', 
+        status: washer.Washer_status?.toString() || '0' 
+      });
     }
     setIsModalOpen(true);
   };
@@ -320,20 +364,28 @@ export default function AdminDashboardPage() {
       if (modalMode === 'edit') {
         if (editType === 'owners' && editItem) {
           await updateDoc(doc(db, "OWNER", editItem.id), {
-            Owner_name: formData.name, Owner_tel: formData.tel, Owner_address: formData.address
+            Owner_name: formData.name, 
+            Owner_tel: formData.tel, 
+            Owner_address: formData.address
           });
         } else if (editType === 'dorms' && editItem) {
+          const hasCoords = !!(formData.lat && formData.lng);
+          const locationGeoPoint = hasCoords ? new GeoPoint(Number(formData.lat), Number(formData.lng)) : null;
+
           await updateDoc(doc(db, "DORMITORY", editItem.id), {
             Dormitory_name: formData.name, 
             Dormitory_address: formData.address,
             Dormitory_image_url: formData.image.trim() || null,
+            Dormitory_location: locationGeoPoint,
             Dormitory_lat: formData.lat ? Number(formData.lat) : null,
             Dormitory_lng: formData.lng ? Number(formData.lng) : null
           });
         } else if (editType === 'washers' && editItem) {
           await updateDoc(doc(db, "WASHER", editItem.id), {
-            Washer_name: formData.name, Washer_type: formData.type, 
-            Washer_price: Number(formData.price), Washer_status: formData.status
+            Washer_name: formData.name, 
+            Washer_type: formData.type, 
+            Washer_price: Number(formData.price), 
+            Washer_status: formData.status || '0'
           });
         }
         alert('บันทึกการแก้ไขสำเร็จ');
@@ -348,20 +400,31 @@ export default function AdminDashboardPage() {
             Owner_address: formData.address
           });
         } else if (editType === 'dorms' && selectedOwner) {
-          await addDoc(collection(db, "DORMITORY"), {
+          const hasCoords = !!(formData.lat && formData.lng);
+          const locationGeoPoint = hasCoords ? new GeoPoint(Number(formData.lat), Number(formData.lng)) : null;
+
+          const dormDocRef = await addDoc(collection(db, "DORMITORY"), {
             Dormitory_name: formData.name,
             Dormitory_address: formData.address,
             Owner_ID: selectedOwner.id,
             Dormitory_image_url: formData.image.trim() || null,
+            Dormitory_location: locationGeoPoint,
             Dormitory_lat: formData.lat ? Number(formData.lat) : null,
             Dormitory_lng: formData.lng ? Number(formData.lng) : null
+          });
+
+          // บันทึกลง OWNER_SHIP ด้วย
+          await addDoc(collection(db, "OWNER_SHIP"), {
+            Owner_ID: selectedOwner.id,
+            Dormitory_ID: dormDocRef.id,
+            role: 'owner'
           });
         } else if (editType === 'washers' && selectedDorm) {
           await addDoc(collection(db, "WASHER"), {
             Washer_name: formData.name,
             Washer_type: formData.type,
             Washer_price: Number(formData.price),
-            Washer_status: 'ready',
+            Washer_status: '0',
             Dormitory_ID: selectedDorm.id
           });
         }
@@ -544,24 +607,27 @@ export default function AdminDashboardPage() {
                         </td>
                       </tr>
                     ))}
-                    {viewLevel === 'washers' && washers.map(washer => (
-                      <tr key={washer.id} className="report-tr">
-                        <td className="report-td" style={{ fontWeight: '600' }}>{washer.Washer_name}</td>
-                        <td className="report-td">{washer.Washer_type}</td>
-                        <td className="report-td">฿{washer.Washer_price}</td>
-                        <td className="report-td">
-                          <span className={`status-pill ${washer.Washer_status}`} style={{ fontSize: '11px' }}>
-                            {washer.Washer_status === 'ready' ? 'พร้อมใช้งาน' : washer.Washer_status === 'busy' ? 'กำลังทำงาน' : 'ปิดปรับปรุง'}
-                          </span>
-                        </td>
-                        <td className="report-td" style={{ textAlign: 'center' }}>
-                          <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', alignItems: 'center' }}>
-                            <button onClick={() => openEditModal(washer, 'washers')} className="action-icon-btn" style={{ color: '#3b82f6', border: '1px solid #dbeafe', backgroundColor: '#f0f9ff' }} title="แก้ไขข้อมูล"><i className="fa-solid fa-pen"></i></button>
-                            <button onClick={() => handleDelete(washer, 'washers')} className="action-icon-btn" style={{ color: '#ef4444', border: '1px solid #fee2e2', backgroundColor: '#fef2f2' }} title="ลบข้อมูล"><i className="fa-solid fa-trash"></i></button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                    {viewLevel === 'washers' && washers.map(washer => {
+                      const statusKey = parseWasherStatus(washer.Washer_status);
+                      return (
+                        <tr key={washer.id} className="report-tr">
+                          <td className="report-td" style={{ fontWeight: '600' }}>{washer.Washer_name}</td>
+                          <td className="report-td">{washer.Washer_type || 'ฝาหน้า'}</td>
+                          <td className="report-td">฿{washer.Washer_price ?? 30}</td>
+                          <td className="report-td">
+                            <span className={`status-pill ${statusKey}`} style={{ fontSize: '11px' }}>
+                              {formatWasherStatusLabel(washer.Washer_status)}
+                            </span>
+                          </td>
+                          <td className="report-td" style={{ textAlign: 'center' }}>
+                            <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', alignItems: 'center' }}>
+                              <button onClick={() => openEditModal(washer, 'washers')} className="action-icon-btn" style={{ color: '#3b82f6', border: '1px solid #dbeafe', backgroundColor: '#f0f9ff' }} title="แก้ไขข้อมูล"><i className="fa-solid fa-pen"></i></button>
+                              <button onClick={() => handleDelete(washer, 'washers')} className="action-icon-btn" style={{ color: '#ef4444', border: '1px solid #fee2e2', backgroundColor: '#fef2f2' }} title="ลบข้อมูล"><i className="fa-solid fa-trash"></i></button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                     {((viewLevel === 'owners' && owners.length === 0) || (viewLevel === 'dorms' && dorms.length === 0) || (viewLevel === 'washers' && washers.length === 0)) && !dataLoading && (
                       <tr><td colSpan={5} style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>ไม่มีข้อมูลที่ต้องการแสดง</td></tr>
                     )}
@@ -706,10 +772,10 @@ export default function AdminDashboardPage() {
                     {modalMode === 'edit' && (
                       <div className="form-group">
                         <label className="form-label">สถานะ</label>
-                        <select className="form-input" value={formData.status || 'ready'} onChange={e => setFormData({...formData, status: e.target.value})}>
-                          <option value="ready">พร้อมใช้งาน</option>
-                          <option value="busy">กำลังทำงาน</option>
-                          <option value="maintenance">ปิดปรับปรุง</option>
+                        <select className="form-input" value={formData.status || '0'} onChange={e => setFormData({...formData, status: e.target.value})}>
+                          <option value="0">0 - พร้อมใช้งาน (ว่าง)</option>
+                          <option value="1">1 - กำลังทำงาน (ไม่ว่าง)</option>
+                          <option value="2">2 - ปิดปรับปรุง</option>
                         </select>
                       </div>
                     )}

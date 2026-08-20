@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import '@/components/styles/report.css';
-import { collection, onSnapshot, doc, addDoc, deleteDoc, getDocs, updateDoc } from 'firebase/firestore'; 
+import { collection, onSnapshot, doc, addDoc, deleteDoc, getDocs, updateDoc, query, where } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
 import { DormitoryData, OwnerData } from '@/types/database';
 
@@ -61,21 +61,45 @@ export default function ManageDormsPage() {
 
     try {
       if (editingDorm) {
-        // Update
+        // Update DORMITORY
         const dormRef = doc(db, "DORMITORY", editingDorm.id);
         await updateDoc(dormRef, {
           Dormitory_name: formData.Dormitory_name,
           Dormitory_address: formData.Dormitory_address,
           Owner_ID: formData.Owner_ID
         });
+
+        // Sync OWNER_SHIP
+        const ownershipQ = query(collection(db, "OWNER_SHIP"), where("Dormitory_ID", "==", editingDorm.id));
+        const ownershipSnap = await getDocs(ownershipQ);
+        if (!ownershipSnap.empty) {
+          await updateDoc(doc(db, "OWNER_SHIP", ownershipSnap.docs[0].id), {
+            Owner_ID: formData.Owner_ID
+          });
+        } else {
+          await addDoc(collection(db, "OWNER_SHIP"), {
+            Owner_ID: formData.Owner_ID,
+            Dormitory_ID: editingDorm.id,
+            role: 'owner'
+          });
+        }
+
         alert('อัปเดตข้อมูลหอพักสำเร็จ');
       } else {
-        // Create
-        await addDoc(collection(db, "DORMITORY"), {
+        // Create DORMITORY
+        const dormDocRef = await addDoc(collection(db, "DORMITORY"), {
           Dormitory_name: formData.Dormitory_name,
           Dormitory_address: formData.Dormitory_address,
           Owner_ID: formData.Owner_ID
         });
+
+        // Create OWNER_SHIP
+        await addDoc(collection(db, "OWNER_SHIP"), {
+          Owner_ID: formData.Owner_ID,
+          Dormitory_ID: dormDocRef.id,
+          role: 'owner'
+        });
+
         alert('เพิ่มหอพักสำเร็จ');
       }
       setIsModalOpen(false);
@@ -146,7 +170,7 @@ export default function ManageDormsPage() {
                   <td className="report-td">{dorm.Dormitory_address || '-'}</td>
                   <td className="report-td">
                     <span style={{ backgroundColor: '#f1f5f9', padding: '4px 8px', borderRadius: '6px', fontSize: '13px' }}>
-                      {getOwnerName(dorm.Owner_ID)}
+                      {getOwnerName(dorm.Owner_ID || '')}
                     </span>
                   </td>
                   <td className="report-td" style={{ textAlign: 'center', display: 'flex', justifyContent: 'center', gap: '8px' }}>

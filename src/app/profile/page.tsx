@@ -3,10 +3,11 @@
 
 import { useEffect, useState, useRef } from "react";
 import { useAuth } from "@/services/AuthContext";
-import { collection, query, where, getDocs, doc, updateDoc } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, updateDoc, GeoPoint, documentId } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { updatePasswordUser } from "@/services/auth";
 import { OwnerData, AdminData, DormitoryData } from "@/types/database";
+import { fetchOwnerDormitoryIds, extractCoordinates } from "@/lib/dormitoryUtils";
 
 export default function ProfilePage() {
   const { user, ownerData, adminData, isAdmin, loading: authLoading } = useAuth();
@@ -47,8 +48,8 @@ export default function ProfilePage() {
     if (data) {
       setProfile(data);
       setFormData({
-        name: isAdmin ? (data as AdminData).Admin_name : ((data as OwnerData).Owner_name || ""),
-        tel: isAdmin ? ((data as AdminData).Admin_tel || "") : ((data as OwnerData).Owner_tel || ""),
+        name: "",
+        tel: "",
         address: isAdmin ? ((data as AdminData).Admin_address || "") : ((data as OwnerData).Owner_address || ""),
         New_password: ""
       });
@@ -64,12 +65,31 @@ export default function ProfilePage() {
 
       if (ownerData?.id) {
         try {
-          const dormsQ = query(collection(db, 'DORMITORY'), where('Owner_ID', '==', ownerData.id));
-          const dormsSnapshot = await getDocs(dormsQ);
-          const dormList = dormsSnapshot.docs.map(d => ({
-            id: d.id,
-            ...d.data()
-          } as DormitoryData));
+          // ดึง Dormitory IDs ผ่าน OWNER_SHIP และ DORMITORY
+          const dormIds = await fetchOwnerDormitoryIds(ownerData.id);
+          
+          if (dormIds.length === 0) {
+            setDorms([]);
+            setLoadingExtra(false);
+            return;
+          }
+
+          const dormList: DormitoryData[] = [];
+          for (let i = 0; i < dormIds.length; i += 30) {
+            const chunk = dormIds.slice(i, i + 30);
+            const dormsSnap = await getDocs(query(collection(db, 'DORMITORY'), where(documentId(), 'in', chunk)));
+            dormsSnap.forEach(d => {
+              const data = d.data() as DormitoryData;
+              const coords = extractCoordinates(data.Dormitory_location, data.Dormitory_lat, data.Dormitory_lng);
+              dormList.push({
+                ...data,
+                id: d.id,
+                Dormitory_lat: coords.lat,
+                Dormitory_lng: coords.lng
+              });
+            });
+          }
+
           setDorms(dormList);
         } catch (error) {
           console.error("Error fetching dorms:", error);
@@ -292,14 +312,22 @@ export default function ProfilePage() {
 
       // 2. Update Data in Firestore
       const docRef = doc(db, isAdmin ? "ADMIN" : "OWNER", currentData.id);
+      const currentName = isAdmin ? ((profile as AdminData)?.Admin_name || "") : ((profile as OwnerData)?.Owner_name || "");
+      const currentTel = isAdmin ? ((profile as AdminData)?.Admin_tel || "") : (((profile as OwnerData)?.Owner_tel || (profile as OwnerData)?.Owner_phone) || "");
+      const currentAddress = isAdmin ? ((profile as AdminData)?.Admin_address || "") : ((profile as OwnerData)?.Owner_address || "");
+
+      const finalName = formData.name.trim() ? formData.name.trim() : currentName;
+      const finalTel = formData.tel.trim() ? formData.tel.trim() : currentTel;
+      const finalAddress = formData.address.trim() ? formData.address.trim() : currentAddress;
+
       const updateData = isAdmin ? {
-        Admin_name: formData.name,
-        Admin_tel: formData.tel,
-        Admin_address: formData.address
+        Admin_name: finalName,
+        Admin_tel: finalTel,
+        Admin_address: finalAddress
       } : {
-        Owner_name: formData.name,
-        Owner_tel: formData.tel,
-        Owner_address: formData.address
+        Owner_name: finalName,
+        Owner_tel: finalTel,
+        Owner_address: finalAddress
       };
       
       await updateDoc(docRef, updateData);
@@ -313,7 +341,7 @@ export default function ProfilePage() {
       });
       
       setIsEditing(false);
-      setFormData(prev => ({ ...prev, New_password: "" }));
+      setFormData({ name: "", tel: "", address: finalAddress, New_password: "" });
       alert("บันทึกข้อมูลเรียบร้อยแล้ว");
     } catch (error) {
       console.error("Error updating profile:", error);
@@ -325,12 +353,13 @@ export default function ProfilePage() {
 
   const handleEditDormClick = (dorm: DormitoryData) => {
     setEditingDorm(dorm);
+    const coords = extractCoordinates(dorm.Dormitory_location, dorm.Dormitory_lat, dorm.Dormitory_lng);
     setDormForm({
       Dormitory_name: dorm.Dormitory_name || "",
       Dormitory_address: dorm.Dormitory_address || "",
       Dormitory_image_url: dorm.Dormitory_image_url || "",
-      Dormitory_lat: dorm.Dormitory_lat ?? null,
-      Dormitory_lng: dorm.Dormitory_lng ?? null
+      Dormitory_lat: coords.lat,
+      Dormitory_lng: coords.lng
     });
   };
 
@@ -343,10 +372,14 @@ export default function ProfilePage() {
     setIsSavingDorm(true);
     try {
       const dormRef = doc(db, 'DORMITORY', editingDorm.id);
+      const hasCoords = dormForm.Dormitory_lat !== null && dormForm.Dormitory_lng !== null;
+      const locationGeoPoint = hasCoords ? new GeoPoint(Number(dormForm.Dormitory_lat), Number(dormForm.Dormitory_lng)) : null;
+
       const updateData = {
         Dormitory_name: dormForm.Dormitory_name.trim(),
         Dormitory_address: dormForm.Dormitory_address.trim(),
         Dormitory_image_url: dormForm.Dormitory_image_url.trim() || null,
+        Dormitory_location: locationGeoPoint,
         Dormitory_lat: dormForm.Dormitory_lat,
         Dormitory_lng: dormForm.Dormitory_lng
       };
@@ -418,39 +451,52 @@ export default function ProfilePage() {
 
         {/* Profile general information */}
         <div className="bg-white border border-gray-200 rounded-xl p-8 flex flex-col shadow-sm mb-6">
-          <div className="flex justify-between items-start mb-6">
-            <div className="flex-1 mr-4">
-              {isEditing ? (
-                <div className="flex flex-col gap-3">
-                  <label className="text-sm font-semibold text-gray-600">ชื่อ-นามสกุล</label>
-                  <input 
-                    type="text"
-                    className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-xl font-bold"
-                    value={formData.name}
-                    onChange={(e) => setFormData({...formData, name: e.target.value})}
-                  />
-                </div>
-              ) : (
-                <>
-                  <h1 className="text-2xl font-bold text-gray-800 mb-1">{displayName}</h1>
-                  <p className="text-gray-600">{displayEmail}</p>
-                </>
-              )}
+          {isEditing ? (
+            <div className="flex flex-col gap-4 mb-6">
+              <div className="flex justify-between items-center">
+                <span className={`px-3 py-1 rounded-full text-sm font-medium ${isAdmin ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'}`}>
+                  {isAdmin ? 'ผู้ดูแลระบบ (Admin)' : 'เจ้าของหอพัก (Owner)'}
+                </span>
+                <p className="text-sm text-gray-500">{displayEmail}</p>
+              </div>
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-semibold text-gray-600">ชื่อ-นามสกุล</label>
+                <input 
+                  type="text"
+                  className="w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-xl font-bold text-gray-800"
+                  value={formData.name}
+                  onChange={(e) => setFormData({...formData, name: e.target.value})}
+                  placeholder={displayName || "กรอกชื่อ-นามสกุล"}
+                />
+              </div>
             </div>
-            <div className="flex flex-col items-end gap-2">
-              <span className={`px-3 py-1 rounded-full text-sm font-medium ${isAdmin ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'}`}>
-                {isAdmin ? 'ผู้ดูแลระบบ (Admin)' : 'เจ้าของหอพัก (Owner)'}
-              </span>
-              {!isEditing && (
+          ) : (
+            <div className="flex justify-between items-start mb-6">
+              <div className="flex-1 mr-4">
+                <h1 className="text-2xl font-bold text-gray-800 mb-1">{displayName}</h1>
+                <p className="text-gray-600">{displayEmail}</p>
+              </div>
+              <div className="flex flex-col items-end gap-2">
+                <span className={`px-3 py-1 rounded-full text-sm font-medium ${isAdmin ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'}`}>
+                  {isAdmin ? 'ผู้ดูแลระบบ (Admin)' : 'เจ้าของหอพัก (Owner)'}
+                </span>
                 <button 
-                  onClick={() => setIsEditing(true)}
+                  onClick={() => {
+                    setFormData({
+                      name: "",
+                      tel: "",
+                      address: displayAddress || "",
+                      New_password: ""
+                    });
+                    setIsEditing(true);
+                  }}
                   className="text-blue-600 hover:text-blue-800 text-sm font-semibold flex items-center gap-1 transition-colors"
                 >
                   <i className="fa-solid fa-pen-to-square"></i> แก้ไขโปรไฟล์
                 </button>
-              )}
+              </div>
             </div>
-          </div>
+          )}
           
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
             <div className="flex flex-col gap-2">
@@ -461,7 +507,7 @@ export default function ProfilePage() {
                   className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
                   value={formData.tel}
                   onChange={(e) => setFormData({...formData, tel: e.target.value})}
-                  placeholder="เช่น 081-234-5678"
+                  placeholder={displayTel || "กรอกเบอร์โทรศัพท์ (เช่น 081-234-5678)"}
                 />
               ) : (
                 <div className="flex flex-row space-x-2 items-center text-gray-700">
@@ -545,15 +591,12 @@ export default function ProfilePage() {
               <button 
                 onClick={() => {
                   setIsEditing(false);
-                  const data = isAdmin ? adminData : ownerData;
-                  if (data) {
-                    setFormData({
-                      name: isAdmin ? (data as AdminData).Admin_name : ((data as OwnerData).Owner_name || ""),
-                      tel: isAdmin ? ((data as AdminData).Admin_tel || "") : ((data as OwnerData).Owner_tel || (data as OwnerData).Owner_phone || ""),
-                      address: isAdmin ? ((data as AdminData).Admin_address || "") : ((data as OwnerData).Owner_address || ""),
-                      New_password: ""
-                    });
-                  }
+                  setFormData({
+                    name: "",
+                    tel: "",
+                    address: displayAddress || "",
+                    New_password: ""
+                  });
                 }}
                 disabled={isSaving}
                 className="px-6 bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold py-3 rounded-xl transition-all disabled:opacity-50"
