@@ -3,10 +3,11 @@
 import React, { useState, useEffect } from 'react';
 import '@/components/styles/report.css';
 
-import { collection, onSnapshot, doc, getDoc, updateDoc, query, where, getDocs, writeBatch } from 'firebase/firestore'; 
+import { collection, onSnapshot, doc, getDoc, updateDoc, query, where, getDocs, writeBatch, documentId } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
-import { ReportData, WasherData, UserData } from '@/types/database';
+import { ReportData, WasherData, UserData, parseReportStatus } from '@/types/database';
+import { fetchOwnerDormitoryIds } from '@/lib/dormitoryUtils';
 
 interface ReportItem {
   id: string;
@@ -28,6 +29,9 @@ export default function ReportPage() {
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedReport, setSelectedReport] = useState<ReportItem | null>(null);
+  const [selectedReportIds, setSelectedReportIds] = useState<string[]>([]);
+  const [selectedWasher, setSelectedWasher] = useState<string>('');
+  const [selectedDate, setSelectedDate] = useState<string>('');
   const [hasMounted, setHasMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<'pending' | 'resolved'>('pending');
 
@@ -39,11 +43,7 @@ export default function ReportPage() {
 
     const setupReportsListener = async () => {
       try {
-        const dormsQ = query(collection(db, 'DORMITORY'), where('Owner_ID', '==', ownerData.id));
-        const dormsSnapshot = await getDocs(dormsQ);
-        const dormIds = dormsSnapshot.docs.map(d => d.id);
-        const dormMap = new Map();
-        dormsSnapshot.docs.forEach(d => dormMap.set(d.id, d.data()));
+        const dormIds = await fetchOwnerDormitoryIds(ownerData.id);
 
         if (dormIds.length === 0) {
           setReports([]);
@@ -51,8 +51,14 @@ export default function ReportPage() {
           return;
         }
 
-        const washersQ = query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', dormIds));
-        const washersSnapshot = await getDocs(washersQ);
+        const dormMap = new Map();
+        for (let i = 0; i < dormIds.length; i += 30) {
+          const chunk = dormIds.slice(i, i + 30);
+          const dormsSnapshot = await getDocs(query(collection(db, 'DORMITORY'), where(documentId(), 'in', chunk)));
+          dormsSnapshot.docs.forEach(d => dormMap.set(d.id, d.data()));
+        }
+
+        const washersSnapshot = await getDocs(query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', dormIds.slice(0, 30))));
         const washerMap = new Map<string, WasherData>();
         washersSnapshot.docs.forEach(d => washerMap.set(d.id, { id: d.id, ...d.data() } as WasherData));
 
@@ -71,7 +77,6 @@ export default function ReportPage() {
           const unsub = onSnapshot(q, async (snapshot) => {
             const docs = snapshot.docs;
             
-            // หา User_ID ที่ยังไม่มีใน Cache
             const missingUserIds = Array.from(new Set(
               docs.map(d => d.data().User_ID).filter(id => id && !userCache.has(id))
             )) as string[];
@@ -108,19 +113,20 @@ export default function ReportPage() {
                 washerName = washerData.Washer_name || "เครื่องที่ " + data.Washer_ID.substring(0,4);
               }
 
+              const ts = data.Report_timestamp || data.created_at;
+              const statusNormalized = parseReportStatus(data.Report_status);
+
               return {
                 id: document.id,
                 problem: data.Report_name || "ไม่ได้ระบุปัญหา",
                 detail: data.Report_detail || "ไม่มีรายละเอียดเพิ่มเติม",
                 dormName: dormData?.Dormitory_name || "ไม่ระบุหอพัก",
                 washerName: washerName,
-                date: data.Report_timestamp 
-                  ? data.Report_timestamp.toDate().toLocaleString('th-TH') 
-                  : "ไม่ระบุวันที่",
-                timestamp: data.Report_timestamp?.toDate() || new Date(0),
+                date: ts ? ts.toDate().toLocaleString('th-TH') : "ไม่ระบุวันที่",
+                timestamp: ts?.toDate() || new Date(0),
                 userName: userName,
                 userPhone: userPhone,
-                status: data.Report_status || "pending",
+                status: statusNormalized,
                 imageUrl: data.Report_image || null,
                 washerId: data.Washer_ID
               };
@@ -128,7 +134,6 @@ export default function ReportPage() {
 
             reportChunksMap.set(chunkIndex, chunkData);
 
-            // Aggregate all chunks and sort
             const allReports = Array.from(reportChunksMap.values()).flat();
             allReports.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime()); 
             setReports(allReports);
@@ -152,25 +157,24 @@ export default function ReportPage() {
     };
   }, [ownerData?.id]);
 
-  const handleUpdateStatus = async (report: ReportItem, newStatus: 'success' | 'pending') => {
-    const confirmMsg = newStatus === 'success' 
-      ? `คุณต้องการทำรายการนี้ว่า 'ดำเนินการแก้ไขแล้ว' ใช่หรือไม่?\n(เครื่อง: ${report.washerName} จะกลับเป็นปกติ)`
-      : `คุณต้องการยกเลิกสถานะแก้ไขแล้ว ใช่หรือไม่?\n(เครื่อง: ${report.washerName} จะกลับเป็นปิดปรับปรุง)`;
+  const handleUpdateStatus = async (report: ReportItem) => {
+    const confirmMsg = `คุณต้องการทำรายการนี้ว่า 'ดำเนินการแก้ไขแล้ว' ใช่หรือไม่?\n(เครื่อง: ${report.washerName} จะเปลี่ยนเป็นพร้อมใช้งาน)`;
 
     if (window.confirm(confirmMsg)) {
       try {
         const reportRef = doc(db, 'REPORT', report.id);
         await updateDoc(reportRef, {
-          Report_status: newStatus
+          Report_status: '1'
         });
 
         if (report.washerId) {
           const washerRef = doc(db, 'WASHER', report.washerId);
           await updateDoc(washerRef, {
-            Washer_status: newStatus === 'success' ? 'ready' : 'maintenance'
+            Washer_status: '0'
           });
         }
 
+        setSelectedReportIds(prev => prev.filter(id => id !== report.id));
         setSelectedReport(null);
         alert('อัปเดตสถานะเรียบร้อยแล้ว');
       } catch (error) {
@@ -180,133 +184,267 @@ export default function ReportPage() {
     }
   };
 
-  const handleUpdateAll = async () => {
-    const pendingList = reports.filter(r => r.status === 'pending');
-    if (pendingList.length === 0) return;
+  // ดึงรายชื่อเครื่องซักผ้าทั้งหมดสำหรับ Dropdown
+  const washerOptions = Array.from(
+    new Set(reports.map(r => r.washerName).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
 
-    if (window.confirm(`คุณต้องการเปลี่ยนสถานะ 'ทั้งหมด' (${pendingList.length} รายการ) เป็น 'แก้ไขแล้ว' ใช่หรือไม่?`)) {
-      try {
-        const batch = writeBatch(db);
-        
-        pendingList.forEach(report => {
-          const reportRef = doc(db, 'REPORT', report.id);
-          batch.update(reportRef, { Report_status: 'success' });
-          
-          if (report.washerId) {
-            const washerRef = doc(db, 'WASHER', report.washerId);
-            batch.update(washerRef, { Washer_status: 'ready' });
-          }
-        });
+  // ฟังก์ชันตรวจสอบวันที่
+  const isDateMatch = (ts: Date, targetDateStr: string) => {
+    if (!targetDateStr) return true;
+    const year = ts.getFullYear();
+    const month = String(ts.getMonth() + 1).padStart(2, '0');
+    const day = String(ts.getDate()).padStart(2, '0');
+    const localDateStr = `${year}-${month}-${day}`;
+    return localDateStr === targetDateStr;
+  };
 
-        await batch.commit();
-        alert('อัปเดตสถานะทั้งหมดเรียบร้อยแล้ว');
-      } catch (error) {
-        console.error("Error updating all reports:", error);
-        alert('เกิดข้อผิดพลาดในการอัปเดตข้อมูลทั้งหมด');
-      }
+  // ฟังก์ชันกรองตามเงื่อนไข
+  const filterReport = (report: ReportItem) => {
+    if (selectedWasher && report.washerName !== selectedWasher) {
+      return false;
     }
+    if (selectedDate && !isDateMatch(report.timestamp, selectedDate)) {
+      return false;
+    }
+    return true;
   };
 
   const pendingReports = reports.filter(r => r.status === 'pending');
   const resolvedReports = reports.filter(r => r.status === 'success');
+
+  const filteredPendingReports = pendingReports.filter(filterReport);
+  const filteredResolvedReports = resolvedReports.filter(filterReport);
+  const displayReports = activeTab === 'pending' ? filteredPendingReports : filteredResolvedReports;
+
+  const isAllSelected = filteredPendingReports.length > 0 && 
+    filteredPendingReports.every(r => selectedReportIds.includes(r.id));
+
+  const handleToggleSelect = (id: string) => {
+    setSelectedReportIds(prev => 
+      prev.includes(id) ? prev.filter(itemId => itemId !== id) : [...prev, id]
+    );
+  };
+
+  const handleToggleSelectAll = () => {
+    if (isAllSelected) {
+      const visibleIds = new Set(filteredPendingReports.map(r => r.id));
+      setSelectedReportIds(prev => prev.filter(id => !visibleIds.has(id)));
+    } else {
+      const visibleIds = filteredPendingReports.map(r => r.id);
+      setSelectedReportIds(prev => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const handleResolveSelected = async () => {
+    const selectedList = reports.filter(r => selectedReportIds.includes(r.id) && r.status === 'pending');
+    if (selectedList.length === 0) return;
+
+    if (window.confirm(`คุณต้องการทำรายการที่เลือก (${selectedList.length} รายการ) ว่า 'ดำเนินการแก้ไขแล้ว' ใช่หรือไม่?\n(เครื่องซักผ้าที่เกี่ยวข้องจะเปลี่ยนเป็นพร้อมใช้งาน)`)) {
+      try {
+        const batch = writeBatch(db);
+        
+        selectedList.forEach(report => {
+          const reportRef = doc(db, 'REPORT', report.id);
+          batch.update(reportRef, { Report_status: '1' });
+          
+          if (report.washerId) {
+            const washerRef = doc(db, 'WASHER', report.washerId);
+            batch.update(washerRef, { Washer_status: '0' });
+          }
+        });
+
+        await batch.commit();
+        setSelectedReportIds([]);
+        alert(`อัปเดตสถานะ ${selectedList.length} รายการเรียบร้อยแล้ว`);
+      } catch (error) {
+        console.error("Error batch updating: ", error);
+        alert('เกิดข้อผิดพลาดในการอัปเดตข้อมูล');
+      }
+    }
+  };
+
+  const handleTabChange = (tab: 'pending' | 'resolved') => {
+    setActiveTab(tab);
+    setSelectedReportIds([]);
+  };
+
+  const handleClearFilters = () => {
+    setSelectedWasher('');
+    setSelectedDate('');
+  };
+
+  const hasActiveFilter = Boolean(selectedWasher || selectedDate);
 
   if (!hasMounted) return null;
   if (loading) return <div className="loading-container">กำลังดึงข้อมูลรายงาน...</div>;
 
   return (
     <div className="report-container">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px', flexWrap: 'wrap', gap: '16px' }}>
           <h1 className="report-title" style={{ margin: 0 }}>จัดการการแจ้งปัญหา</h1>
           {activeTab === 'pending' && pendingReports.length > 0 && (
             <button 
-              onClick={handleUpdateAll}
+              onClick={handleResolveSelected}
+              disabled={selectedReportIds.length === 0}
               style={{ 
-                backgroundColor: '#10b981', 
+                backgroundColor: selectedReportIds.length > 0 ? '#10b981' : '#94a3b8', 
                 color: 'white', 
                 border: 'none', 
                 padding: '10px 20px', 
                 borderRadius: '12px', 
                 fontWeight: '700', 
-                cursor: 'pointer',
+                cursor: selectedReportIds.length > 0 ? 'pointer' : 'not-allowed',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
-                boxShadow: '0 4px 6px -1px rgba(16, 185, 129, 0.3)'
+                opacity: selectedReportIds.length > 0 ? 1 : 0.6,
+                transition: 'all 0.2s ease',
+                boxShadow: selectedReportIds.length > 0 ? '0 4px 6px -1px rgba(16, 185, 129, 0.3)' : 'none'
               }}
             >
               <i className="fa-solid fa-check-double"></i>
-              แก้ไขทั้งหมด
+              {selectedReportIds.length > 0 ? `แก้ไขที่เลือก (${selectedReportIds.length})` : 'แก้ไขที่เลือก'}
             </button>
           )}
         </div>
 
-        <div className="report-tabs">
-          <button 
-            className={`tab-btn ${activeTab === 'pending' ? 'active' : ''}`}
-            onClick={() => setActiveTab('pending')}
-          >
-            รอการแก้ไข ({pendingReports.length})
-          </button>
-          <button 
-            className={`tab-btn ${activeTab === 'resolved' ? 'active' : ''}`}
-            onClick={() => setActiveTab('resolved')}
-          >
-            แก้ไขแล้ว ({resolvedReports.length})
-          </button>
+        {/* แถบควบคุม: แท็บอยู่ฝั่งซ้าย และตัวกรองอยู่ฝั่งขวาในระดับเดียวกัน */}
+        <div className="report-controls-wrapper">
+          <div className="report-tabs">
+            <button 
+              className={`tab-btn ${activeTab === 'pending' ? 'active' : ''}`}
+              onClick={() => handleTabChange('pending')}
+            >
+              รอการแก้ไข ({pendingReports.length})
+            </button>
+            <button 
+              className={`tab-btn ${activeTab === 'resolved' ? 'active' : ''}`}
+              onClick={() => handleTabChange('resolved')}
+            >
+              แก้ไขแล้ว ({resolvedReports.length})
+            </button>
+          </div>
+
+          {/* แถบตัวกรองข้อมูล (Filter Bar) อยู่ฝั่งตรงข้าม */}
+          <div className="report-filter-bar">
+            <div className="filter-group">
+              <label className="filter-label">
+                <i className="fa-solid fa-filter" style={{ color: '#3b82f6' }}></i> เครื่องที่:
+              </label>
+              <select
+                className="filter-select"
+                value={selectedWasher}
+                onChange={(e) => setSelectedWasher(e.target.value)}
+              >
+                <option value="">ทุกเครื่องซักผ้า</option>
+                {washerOptions.map((wName) => (
+                  <option key={wName} value={wName}>
+                    {wName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="filter-group">
+              <label className="filter-label">
+                <i className="fa-solid fa-calendar-days" style={{ color: '#3b82f6' }}></i> วันที่:
+              </label>
+              <input
+                type="date"
+                className="filter-date-input"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+              />
+            </div>
+
+            {hasActiveFilter && (
+              <button className="clear-filter-btn" onClick={handleClearFilters} title="ล้างตัวกรอง">
+                <i className="fa-solid fa-rotate-left"></i> ล้าง
+              </button>
+            )}
+
+            <div className="filter-count-badge">
+              แสดง <strong>{displayReports.length}</strong>/{activeTab === 'pending' ? pendingReports.length : resolvedReports.length}
+            </div>
+          </div>
         </div>
 
         <div className="table-wrapper">
           <table className="report-table">
               <thead className="report-thead">
                   <tr>
+                      {activeTab === 'pending' && (
+                        <th className="report-th" style={{ width: '48px', textAlign: 'center' }}>
+                          <input 
+                            type="checkbox"
+                            checked={isAllSelected}
+                            onChange={handleToggleSelectAll}
+                            aria-label="เลือกทั้งหมด"
+                            style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#3b82f6' }}
+                          />
+                        </th>
+                      )}
                       <th className="report-th">ลำดับ</th>
                       <th className="report-th">ปัญหา</th>
                       <th className="report-th">เครื่องที่</th>
                       <th className="report-th">วันที่รายงาน</th>
                       <th className="report-th">ผู้แจ้ง</th>
                       <th className="report-th" style={{ textAlign: 'center' }}>รายละเอียด</th>
-                      <th className="report-th" style={{ textAlign: 'center' }}>จัดการ</th>
+                      {activeTab === 'pending' && (
+                        <th className="report-th" style={{ textAlign: 'center' }}>จัดการ</th>
+                      )}
                   </tr>
               </thead>
               <tbody>
-                  {(activeTab === 'pending' ? pendingReports : resolvedReports).length === 0 ? (
+                  {displayReports.length === 0 ? (
                       <tr>
-                          <td colSpan={7} style={{textAlign: 'center', padding: '40px', color: '#64748b'}}>
-                            ไม่พบรายการในส่วนนี้
+                          <td colSpan={activeTab === 'pending' ? 8 : 6} style={{textAlign: 'center', padding: '40px', color: '#64748b'}}>
+                            {hasActiveFilter ? 'ไม่พบรายการที่ตรงกับเงื่อนไขการค้นหา' : 'ไม่พบรายการในส่วนนี้'}
                           </td>
                       </tr>
                   ) : (
-                      (activeTab === 'pending' ? pendingReports : resolvedReports).map((report, index) => (
-                          <tr key={report.id} className="report-tr">
-                              <td className="report-td">{index + 1}</td>
-                              <td className="report-td">{report.problem}</td>
-                              <td className="report-td" style={{fontWeight: 'bold', color: '#1e293b'}}>{report.washerName}</td>
-                              <td className="report-td">{report.date}</td>
-                              <td className="report-td">{report.userName}</td>
-                              <td className="report-td" style={{ textAlign: 'center' }}>
-                                  <button className="view-btn" onClick={() => setSelectedReport(report)}>View</button>
-                              </td>
-                              <td className="report-td" style={{ textAlign: 'center' }}>
-                                  {report.status === 'pending' ? (
+                      displayReports.map((report, index) => {
+                          const isSelected = selectedReportIds.includes(report.id);
+                          return (
+                            <tr 
+                              key={report.id} 
+                              className="report-tr"
+                              style={isSelected && activeTab === 'pending' ? { backgroundColor: '#f0fdf4' } : undefined}
+                            >
+                                {activeTab === 'pending' && (
+                                  <td className="report-td" style={{ textAlign: 'center' }}>
+                                    <input 
+                                      type="checkbox"
+                                      checked={isSelected}
+                                      onChange={() => handleToggleSelect(report.id)}
+                                      aria-label={`เลือกรายการ ${report.problem}`}
+                                      style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#3b82f6' }}
+                                    />
+                                  </td>
+                                )}
+                                <td className="report-td">{index + 1}</td>
+                                <td className="report-td">{report.problem}</td>
+                                <td className="report-td" style={{fontWeight: 'bold', color: '#1e293b'}}>{report.washerName}</td>
+                                <td className="report-td">{report.date}</td>
+                                <td className="report-td">{report.userName}</td>
+                                <td className="report-td" style={{ textAlign: 'center' }}>
+                                    <button className="view-btn" onClick={() => setSelectedReport(report)}>View</button>
+                                </td>
+                                {activeTab === 'pending' && (
+                                  <td className="report-td" style={{ textAlign: 'center' }}>
                                     <button 
-                                      onClick={() => handleUpdateStatus(report, 'success')}
+                                      onClick={() => handleUpdateStatus(report)}
                                       className="action-icon-btn btn-success-outline"
                                       title="ดำเนินการแก้ไขแล้ว"
                                     >
                                       <i className="fa-solid fa-check"></i>
                                     </button>
-                                  ) : (
-                                    <button 
-                                      onClick={() => handleUpdateStatus(report, 'pending')}
-                                      className="action-icon-btn btn-gray-outline"
-                                      title="ยกเลิกสถานะแก้ไขแล้ว"
-                                    >
-                                      <i className="fa-solid fa-rotate-left"></i>
-                                    </button>
-                                  )}
-                              </td>
-                          </tr>
-                      ))
+                                  </td>
+                                )}
+                            </tr>
+                          );
+                      })
                   )}
               </tbody>
           </table>
@@ -348,7 +486,7 @@ export default function ReportPage() {
                             <button 
                                 className="check-btn" 
                                 style={{backgroundColor: '#10b981'}}
-                                onClick={() => handleUpdateStatus(selectedReport, 'success')}
+                                onClick={() => handleUpdateStatus(selectedReport)}
                             >
                                 ✓ ดำเนินการแก้ไขแล้ว
                             </button>

@@ -2,16 +2,18 @@
 
 import React, { useState, useEffect } from 'react';
 import '@/components/styles/washer_info.css';
-import { collection, query, where, getDocs, onSnapshot, doc, updateDoc } from 'firebase/firestore';
+import { collection, query, where, getDocs, onSnapshot, doc, updateDoc, documentId } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
-import { WasherData } from '@/types/database';
+import { WasherData, WasherTypeData, parseWasherStatus, formatWasherStatusLabel } from '@/types/database';
+import { fetchOwnerDormitoryIds, fetchWasherTypesMap } from '@/lib/dormitoryUtils';
 
 export default function WasherInfoPage() {
   const { ownerData } = useAuth();
   const [washers, setWashers] = useState<WasherData[]>([]);
   const [loading, setLoading] = useState(true);
   const [dormNames, setDormNames] = useState<Map<string, string>>(new Map());
+  const [washerTypes, setWasherTypes] = useState<Map<string, WasherTypeData>>(new Map());
 
   // State for Editing
   const [editingWasher, setEditingWasher] = useState<WasherData | null>(null);
@@ -28,13 +30,8 @@ export default function WasherInfoPage() {
 
     const setupWashersListener = async () => {
       try {
-        const dormsQ = query(collection(db, 'DORMITORY'), where('Owner_ID', '==', ownerData.id));
-        const dormsSnapshot = await getDocs(dormsQ);
-        const dormIds = dormsSnapshot.docs.map(d => d.id);
-        
-        const namesMap = new Map();
-        dormsSnapshot.docs.forEach(d => namesMap.set(d.id, d.data().Dormitory_name));
-        setDormNames(namesMap);
+        // 1. ดึง Dormitory IDs ทั้งจาก OWNER_SHIP และ DORMITORY
+        const dormIds = await fetchOwnerDormitoryIds(ownerData.id);
 
         if (dormIds.length === 0) {
           setWashers([]);
@@ -42,21 +39,61 @@ export default function WasherInfoPage() {
           return;
         }
 
-        const washerQ = query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', dormIds));
-        
-        unsubscribe = onSnapshot(washerQ, (snapshot) => {
-          const washerList = snapshot.docs.map(document => ({
-            id: document.id,
-            ...document.data()
-          } as WasherData));
+        // ดึงชื่อหอพัก
+        const namesMap = new Map<string, string>();
+        for (let i = 0; i < dormIds.length; i += 30) {
+          const chunk = dormIds.slice(i, i + 30);
+          const dormsSnap = await getDocs(query(collection(db, 'DORMITORY'), where(documentId(), 'in', chunk)));
+          dormsSnap.forEach(d => namesMap.set(d.id, d.data().Dormitory_name));
+        }
+        setDormNames(namesMap);
+
+        // ดึง WASHER_TYPE
+        const typeMap = await fetchWasherTypesMap();
+        setWasherTypes(typeMap);
+
+        // 2. Listen to WASHER by dorm chunks
+        const dormChunks = [];
+        for (let i = 0; i < dormIds.length; i += 30) {
+          dormChunks.push(dormIds.slice(i, i + 30));
+        }
+
+        const unsubList: (() => void)[] = [];
+        const washersMapByChunk = new Map<number, WasherData[]>();
+
+        dormChunks.forEach((chunk, chunkIndex) => {
+          const washerQ = query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', chunk));
           
-          washerList.sort((a, b) => 
-            String(a.Washer_name || "").localeCompare(String(b.Washer_name || ""))
-          );
-          
-          setWashers(washerList);
-          setLoading(false);
+          const unsub = onSnapshot(washerQ, (snapshot) => {
+            const chunkList = snapshot.docs.map(document => {
+              const data = document.data() as WasherData;
+              const typeInfo = data.Washer_type_ID ? typeMap.get(data.Washer_type_ID) : null;
+              const effectiveType = typeInfo?.Type_name || data.Washer_type || 'ฝาหน้า';
+              const effectivePrice = typeInfo?.Default_price ?? data.Washer_price ?? 30;
+
+              return {
+                ...data,
+                id: document.id,
+                Washer_type: effectiveType,
+                Washer_price: effectivePrice,
+              } as WasherData;
+            });
+
+            washersMapByChunk.set(chunkIndex, chunkList);
+
+            const allWashers = Array.from(washersMapByChunk.values()).flat();
+            allWashers.sort((a, b) => 
+              String(a.Washer_name || "").localeCompare(String(b.Washer_name || ""))
+            );
+            
+            setWashers(allWashers);
+            setLoading(false);
+          });
+
+          unsubList.push(unsub);
         });
+
+        unsubscribe = () => unsubList.forEach(u => u());
 
       } catch (error) {
         console.error("Error setting up washers listener:", error);
@@ -72,15 +109,16 @@ export default function WasherInfoPage() {
   }, [ownerData?.id]);
 
   const toggleStatus = async (washer: WasherData) => {
-    const newStatus = washer.Washer_status === 'ready' ? 'maintenance' : 'ready';
-    const confirmMsg = newStatus === 'maintenance' 
+    const currentParsed = parseWasherStatus(washer.Washer_status);
+    const newDbStatus = currentParsed === 'maintenance' ? '0' : '2';
+    const confirmMsg = newDbStatus === '2' 
       ? `คุณต้องการปิดปรับปรุง ${washer.Washer_name} ใช่หรือไม่?`
       : `คุณต้องการเปิดใช้งาน ${washer.Washer_name} ใช่หรือไม่?`;
 
     if (window.confirm(confirmMsg)) {
       try {
         await updateDoc(doc(db, 'WASHER', washer.id), {
-          Washer_status: newStatus
+          Washer_status: newDbStatus
         });
       } catch (error) {
         console.error("Error updating status:", error);
@@ -94,7 +132,7 @@ export default function WasherInfoPage() {
     setEditForm({
       Washer_name: washer.Washer_name || '',
       Washer_type: washer.Washer_type || 'ฝาหน้า',
-      Washer_price: washer.Washer_price?.toString() || ''
+      Washer_price: washer.Washer_price?.toString() || '30'
     });
   };
 
@@ -129,63 +167,70 @@ export default function WasherInfoPage() {
         <div style={{textAlign: 'center', padding: '100px', color: '#64748b'}}>ไม่พบข้อมูลเครื่องซักผ้าในระบบ</div>
       ) : (
         <div className="washer-info-grid">
-          {washers.map((washer) => (
-            <div key={washer.id} className="washer-detail-card">
-              <div className="washer-card-header">
-                <div className="washer-name-group">
-                  <h3>{washer.Washer_name || 'เครื่องซักผ้า'}</h3>
-                </div>
-                <span className={`status-pill ${washer.Washer_status}`}>
-                  {washer.Washer_status === 'ready' ? 'พร้อมใช้งาน' : 
-                   washer.Washer_status === 'busy' ? 'กำลังทำงาน' : 
-                   washer.Washer_status === 'offline' ? 'ออฟไลน์' : 'ปิดปรับปรุง'}
-                </span>
-              </div>
+          {washers.map((washer) => {
+            const statusKey = parseWasherStatus(washer.Washer_status);
+            const isBusy = statusKey === 'busy';
+            const isOffline = statusKey === 'offline';
+            const isMaintenance = statusKey === 'maintenance';
+            const typeInfo = washer.Washer_type_ID ? washerTypes.get(washer.Washer_type_ID) : null;
+            const capacity = typeInfo?.Capacity_kg ? `${typeInfo.Capacity_kg} kg` : '10 kg';
 
-              <div className="washer-specs">
-                <div className="spec-item">
-                  <span className="spec-label">หอพัก</span>
-                  <span className="spec-value">{dormNames.get(washer.Dormitory_ID) || 'ไม่ระบุ'}</span>
+            return (
+              <div key={washer.id} className="washer-detail-card">
+                <div className="washer-card-header">
+                  <div className="washer-name-group">
+                    <h3>{washer.Washer_name || 'เครื่องซักผ้า'}</h3>
+                  </div>
+                  <span className={`status-pill ${statusKey}`}>
+                    {formatWasherStatusLabel(washer.Washer_status)}
+                  </span>
                 </div>
-                <div className="spec-item">
-                  <span className="spec-label">ประเภท</span>
-                  <span className="spec-value">{washer.Washer_type || 'ฝาหน้า'}</span>
-                </div>
-                <div className="spec-item">
-                  <span className="spec-label">ราคาเริ่มต้น</span>
-                  <span className="spec-value">฿ {washer.Washer_price || '0'}</span>
-                </div>
-                <div className="spec-item">
-                  <span className="spec-label">ความจุ</span>
-                  <span className="spec-value">10 kg</span>
-                </div>
-              </div>
 
-              <div className="washer-actions">
-                <button 
-                  className="action-btn btn-secondary"
-                  onClick={() => toggleStatus(washer)}
-                  disabled={washer.Washer_status === 'busy' || washer.Washer_status === 'offline'}
-                  style={{ 
-                    opacity: (washer.Washer_status === 'busy' || washer.Washer_status === 'offline') ? 0.5 : 1,
-                    cursor: (washer.Washer_status === 'busy' || washer.Washer_status === 'offline') ? 'not-allowed' : 'pointer'
-                  }}
-                  title={washer.Washer_status === 'busy' ? "ไม่สามารถปิดปรับปรุงได้ขณะเครื่องกำลังทำงาน" : 
-                         washer.Washer_status === 'offline' ? "ไม่สามารถเปลี่ยนสถานะได้ขณะเครื่องออฟไลน์" : ""}
-                >
-                  <i className={`fa-solid ${washer.Washer_status === 'maintenance' ? 'fa-play' : 'fa-wrench'}`}></i>
-                  {washer.Washer_status === 'maintenance' ? 'เปิดใช้งาน' : 'ปิดปรับปรุง'}
-                </button>
-                <button 
-                  className="action-btn btn-primary-outline"
-                  onClick={() => handleEditClick(washer)}
-                >
-                  <i className="fa-solid fa-pen-to-square"></i>
-                  แก้ไข
-                </button>
+                <div className="washer-specs">
+                  <div className="spec-item">
+                    <span className="spec-label">หอพัก</span>
+                    <span className="spec-value">{dormNames.get(washer.Dormitory_ID) || 'ไม่ระบุ'}</span>
+                  </div>
+                  <div className="spec-item">
+                    <span className="spec-label">ประเภท</span>
+                    <span className="spec-value">{washer.Washer_type || 'ฝาหน้า'}</span>
+                  </div>
+                  <div className="spec-item">
+                    <span className="spec-label">ราคาเริ่มต้น</span>
+                    <span className="spec-value">฿ {washer.Washer_price ?? 30}</span>
+                  </div>
+                  <div className="spec-item">
+                    <span className="spec-label">ความจุ</span>
+                    <span className="spec-value">{capacity}</span>
+                  </div>
+                </div>
+
+                <div className="washer-actions">
+                  <button 
+                    className="action-btn btn-secondary"
+                    onClick={() => toggleStatus(washer)}
+                    disabled={isBusy || isOffline}
+                    style={{ 
+                      opacity: (isBusy || isOffline) ? 0.5 : 1,
+                      cursor: (isBusy || isOffline) ? 'not-allowed' : 'pointer'
+                    }}
+                    title={isBusy ? "ไม่สามารถปิดปรับปรุงได้ขณะเครื่องกำลังทำงาน" : 
+                           isOffline ? "ไม่สามารถเปลี่ยนสถานะได้ขณะเครื่องออฟไลน์" : ""}
+                  >
+                    <i className={`fa-solid ${isMaintenance ? 'fa-play' : 'fa-wrench'}`}></i>
+                    {isMaintenance ? 'เปิดใช้งาน' : 'ปิดปรับปรุง'}
+                  </button>
+                  <button 
+                    className="action-btn btn-primary-outline"
+                    onClick={() => handleEditClick(washer)}
+                  >
+                    <i className="fa-solid fa-pen-to-square"></i>
+                    แก้ไข
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

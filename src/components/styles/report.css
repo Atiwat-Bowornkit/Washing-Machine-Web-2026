@@ -13,15 +13,24 @@
     margin-bottom: 32px;
 }
 
-/* --- ระบบ Tab --- */
+/* --- ระบบ Tab & Controls Layout --- */
+.report-controls-wrapper {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
 .report-tabs {
     display: flex;
     gap: 8px;
-    margin-bottom: 24px;
     background-color: #f1f5f9;
     padding: 6px;
     border-radius: 12px;
     width: fit-content;
+    margin-bottom: 0;
 }
 
 .tab-btn {
@@ -370,4 +379,83 @@
     height: 300px;
     font-weight: 600;
     color: #3b82f6;
+}
+
+/* --- แถบตัวกรอง (Filter Section) --- */
+.report-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    background-color: #ffffff;
+    padding: 8px 16px;
+    border-radius: 14px;
+    border: 1px solid #f1f5f9;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+    margin-bottom: 0;
+}
+
+.filter-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.filter-label {
+    font-size: 14px;
+    font-weight: 600;
+    color: #475569;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.filter-select,
+.filter-date-input {
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid #cbd5e1;
+    background-color: #ffffff;
+    color: #0f172a;
+    font-size: 14px;
+    font-weight: 500;
+    outline: none;
+    transition: all 0.2s ease;
+    cursor: pointer;
+}
+
+.filter-select:focus,
+.filter-date-input:focus {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+}
+
+.clear-filter-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid #e2e8f0;
+    background-color: #f8fafc;
+    color: #64748b;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.clear-filter-btn:hover {
+    background-color: #fee2e2;
+    color: #ef4444;
+    border-color: #fecaca;
+}
+
+.filter-count-badge {
+    font-size: 13px;
+    color: #64748b;
+    font-weight: 500;
+    padding-left: 4px;
+    white-space: nowrap;
 }

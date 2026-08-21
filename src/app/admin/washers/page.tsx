@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import '@/components/styles/report.css';
 import { collection, onSnapshot, doc, addDoc, deleteDoc, getDocs, updateDoc } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
-import { WasherData, DormitoryData } from '@/types/database';
+import { WasherData, DormitoryData, parseWasherStatus, formatWasherStatusLabel } from '@/types/database';
 
 export default function ManageWashersAdminPage() {
   const [washers, setWashers] = useState<WasherData[]>([]);
@@ -19,7 +19,7 @@ export default function ManageWashersAdminPage() {
     Washer_type: 'ฝาหน้า',
     Washer_price: '30',
     Dormitory_ID: '',
-    Washer_status: 'ready'
+    Washer_status: '0'
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -50,7 +50,7 @@ export default function ManageWashersAdminPage() {
       Washer_type: washer.Washer_type || 'ฝาหน้า',
       Washer_price: washer.Washer_price?.toString() || '30',
       Dormitory_ID: washer.Dormitory_ID || '',
-      Washer_status: washer.Washer_status || 'ready'
+      Washer_status: washer.Washer_status?.toString() || '0'
     });
     setIsModalOpen(true);
   };
@@ -72,7 +72,7 @@ export default function ManageWashersAdminPage() {
           Washer_type: formData.Washer_type,
           Washer_price: Number(formData.Washer_price),
           Dormitory_ID: formData.Dormitory_ID,
-          Washer_status: formData.Washer_status
+          Washer_status: formData.Washer_status || '0'
         });
         alert('อัปเดตข้อมูลเครื่องซักผ้าสำเร็จ');
       } else {
@@ -81,14 +81,14 @@ export default function ManageWashersAdminPage() {
           Washer_name: formData.Washer_name,
           Washer_type: formData.Washer_type,
           Washer_price: Number(formData.Washer_price),
-          Washer_status: 'ready',
+          Washer_status: '0',
           Dormitory_ID: formData.Dormitory_ID
         });
         alert('เพิ่มเครื่องซักผ้าสำเร็จ');
       }
       setIsModalOpen(false);
       setEditingWasher(null);
-      setFormData({ Washer_name: '', Washer_type: 'ฝาหน้า', Washer_price: '30', Dormitory_ID: '', Washer_status: 'ready' });
+      setFormData({ Washer_name: '', Washer_type: 'ฝาหน้า', Washer_price: '30', Dormitory_ID: '', Washer_status: '0' });
     } catch (error) {
       console.error("Error saving washer:", error);
       alert('เกิดข้อผิดพลาดในการบันทึกข้อมูล');
@@ -149,36 +149,39 @@ export default function ManageWashersAdminPage() {
             ) : washers.length === 0 ? (
               <tr><td colSpan={7} style={{ textAlign: 'center', padding: '40px' }}>ยังไม่มีข้อมูลเครื่องซักผ้า</td></tr>
             ) : (
-              washers.map((washer, index) => (
-                <tr key={washer.id} className="report-tr">
-                  <td className="report-td">{index + 1}</td>
-                  <td className="report-td" style={{ fontWeight: 'bold' }}>{washer.Washer_name}</td>
-                  <td className="report-td">{washer.Washer_type}</td>
-                  <td className="report-td">฿ {washer.Washer_price}</td>
-                  <td className="report-td">{getDormName(washer.Dormitory_ID)}</td>
-                  <td className="report-td">
-                    <span className={`status-pill ${washer.Washer_status}`} style={{ fontSize: '11px', padding: '2px 8px' }}>
-                      {washer.Washer_status}
-                    </span>
-                  </td>
-                  <td className="report-td" style={{ textAlign: 'center', display: 'flex', justifyContent: 'center', gap: '8px' }}>
-                    <button 
-                      onClick={() => openEditModal(washer)}
-                      className="action-icon-btn btn-primary-outline"
-                      style={{ color: '#3b82f6', border: '1px solid #3b82f6', padding: '4px 8px', borderRadius: '6px', background: 'none', cursor: 'pointer' }}
-                    >
-                      <i className="fa-solid fa-pen-to-square"></i>
-                    </button>
-                    <button 
-                      onClick={() => handleDeleteWasher(washer)}
-                      className="action-icon-btn btn-danger-outline"
-                      style={{ color: '#ef4444', border: '1px solid #ef4444', padding: '4px 8px', borderRadius: '6px', background: 'none', cursor: 'pointer' }}
-                    >
-                      <i className="fa-solid fa-trash"></i>
-                    </button>
-                  </td>
-                </tr>
-              ))
+              washers.map((washer, index) => {
+                const statusKey = parseWasherStatus(washer.Washer_status);
+                return (
+                  <tr key={washer.id} className="report-tr">
+                    <td className="report-td">{index + 1}</td>
+                    <td className="report-td" style={{ fontWeight: 'bold' }}>{washer.Washer_name}</td>
+                    <td className="report-td">{washer.Washer_type || 'ฝาหน้า'}</td>
+                    <td className="report-td">฿ {washer.Washer_price ?? 30}</td>
+                    <td className="report-td">{getDormName(washer.Dormitory_ID)}</td>
+                    <td className="report-td">
+                      <span className={`status-pill ${statusKey}`} style={{ fontSize: '11px', padding: '2px 8px' }}>
+                        {formatWasherStatusLabel(washer.Washer_status)}
+                      </span>
+                    </td>
+                    <td className="report-td" style={{ textAlign: 'center', display: 'flex', justifyContent: 'center', gap: '8px' }}>
+                      <button 
+                        onClick={() => openEditModal(washer)}
+                        className="action-icon-btn btn-primary-outline"
+                        style={{ color: '#3b82f6', border: '1px solid #3b82f6', padding: '4px 8px', borderRadius: '6px', background: 'none', cursor: 'pointer' }}
+                      >
+                        <i className="fa-solid fa-pen-to-square"></i>
+                      </button>
+                      <button 
+                        onClick={() => handleDeleteWasher(washer)}
+                        className="action-icon-btn btn-danger-outline"
+                        style={{ color: '#ef4444', border: '1px solid #ef4444', padding: '4px 8px', borderRadius: '6px', background: 'none', cursor: 'pointer' }}
+                      >
+                        <i className="fa-solid fa-trash"></i>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
@@ -240,10 +243,9 @@ export default function ManageWashersAdminPage() {
                       className="form-input"
                       value={formData.Washer_status} onChange={e => setFormData({...formData, Washer_status: e.target.value})}
                     >
-                      <option value="ready">พร้อมใช้งาน</option>
-                      <option value="busy">กำลังทำงาน</option>
-                      <option value="maintenance">ปิดปรับปรุง</option>
-                      <option value="offline">ออฟไลน์</option>
+                      <option value="0">0 - พร้อมใช้งาน (ว่าง)</option>
+                      <option value="1">1 - กำลังทำงาน (ไม่ว่าง)</option>
+                      <option value="2">2 - ปิดปรับปรุง</option>
                     </select>
                   </div>
                 )}

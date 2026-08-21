@@ -28,29 +28,108 @@
 
 .filter-bar {
     display: flex;
-    gap: 16px;
+    gap: 12px;
     margin-bottom: 24px;
     flex-wrap: wrap;
+    align-items: center;
+}
+
+.filter-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.search-wrapper {
+    position: relative;
 }
 
 .search-input {
-    padding: 10px 16px;
-    border-radius: 8px;
+    padding: 9px 16px;
+    border-radius: 10px;
     border: 1px solid #cbd5e1;
     font-size: 14px;
-    width: 250px;
+    width: 240px;
     outline: none;
-    transition: border-color 0.2s;
+    transition: all 0.2s ease;
     color: #0f172a;
+    background-color: #ffffff;
 }
 
 .search-input::placeholder {
-    color: #475569;;
+    color: #94a3b8;
     opacity: 1;
 }
 
 .search-input:focus {
     border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+}
+
+.filter-label {
+    font-size: 14px;
+    font-weight: 600;
+    color: #475569;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.filter-select,
+.filter-date-input {
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid #cbd5e1;
+    background-color: #ffffff;
+    color: #0f172a;
+    font-size: 14px;
+    font-weight: 500;
+    outline: none;
+    transition: all 0.2s ease;
+    cursor: pointer;
+}
+
+.filter-select:focus,
+.filter-date-input:focus {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+}
+
+.clear-filter-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid #e2e8f0;
+    background-color: #f8fafc;
+    color: #64748b;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.clear-filter-btn:hover {
+    background-color: #fee2e2;
+    color: #ef4444;
+    border-color: #fecaca;
+}
+
+.filter-summary-badge {
+    margin-left: auto;
+    font-size: 13px;
+    color: #64748b;
+    font-weight: 500;
+    white-space: nowrap;
+    background-color: #f1f5f9;
+    padding: 6px 14px;
+    border-radius: 20px;
+}
+
+.filter-summary-badge strong {
+    color: #0f172a;
 }
 
 .history-table-wrapper {
