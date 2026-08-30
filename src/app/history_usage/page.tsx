@@ -22,9 +22,24 @@ export default function HistoryUsagePage() {
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedDate, setSelectedDate] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [selectedWasher, setSelectedWasher] = useState('');
+  const [selectedUser, setSelectedUser] = useState('');
   const [selectedPrice, setSelectedPrice] = useState('');
+  const [openFilterCol, setOpenFilterCol] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (!target.closest('.th-dropdown-menu') && !target.closest('.th-filter-btn')) {
+        setOpenFilterCol(null);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     if (!ownerData?.id) return;
@@ -151,18 +166,29 @@ export default function HistoryUsagePage() {
     new Set(history.map(item => item.washerName).filter(Boolean))
   ).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
 
+  // ดึงตัวเลือกผู้ใช้งานทั้งหมด
+  const userOptions = Array.from(
+    new Set(history.map(item => item.userName).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b, 'th'));
+
   // ดึงตัวเลือกราคาทั้งหมด
   const priceOptions = Array.from(
     new Set(history.map(item => item.price).filter(p => typeof p === 'number'))
   ).sort((a, b) => a - b);
 
-  // ฟังก์ชันตรวจสอบวันที่
-  const isDateMatch = (ts: Date, targetDateStr: string) => {
-    if (!targetDateStr) return true;
-    const year = ts.getFullYear();
-    const month = String(ts.getMonth() + 1).padStart(2, '0');
-    const day = String(ts.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}` === targetDateStr;
+  // ฟังก์ชันตรวจสอบช่วงวันที่ (รองรับทั้ง startDate และ endDate)
+  const isDateInRange = (ts: Date, startStr: string, endStr: string) => {
+    if (startStr) {
+      const [sYear, sMonth, sDay] = startStr.split('-').map(Number);
+      const start = new Date(sYear, sMonth - 1, sDay, 0, 0, 0, 0);
+      if (ts.getTime() < start.getTime()) return false;
+    }
+    if (endStr) {
+      const [eYear, eMonth, eDay] = endStr.split('-').map(Number);
+      const end = new Date(eYear, eMonth - 1, eDay, 23, 59, 59, 999);
+      if (ts.getTime() > end.getTime()) return false;
+    }
+    return true;
   };
 
   const filteredHistory = history.filter(item => {
@@ -174,13 +200,18 @@ export default function HistoryUsagePage() {
       if (!matchSearch) return false;
     }
 
-    // กรองด้วยวันที่
-    if (selectedDate && !isDateMatch(item.timestamp, selectedDate)) {
+    // กรองด้วยช่วงวันที่
+    if (!isDateInRange(item.timestamp, startDate, endDate)) {
       return false;
     }
 
     // กรองด้วยเครื่องซักผ้า
     if (selectedWasher && item.washerName !== selectedWasher) {
+      return false;
+    }
+
+    // กรองด้วยผู้ใช้งาน
+    if (selectedUser && item.userName !== selectedUser) {
       return false;
     }
 
@@ -193,13 +224,16 @@ export default function HistoryUsagePage() {
   });
 
   const totalFilteredIncome = filteredHistory.reduce((sum, item) => sum + (item.price || 0), 0);
-  const hasActiveFilter = Boolean(searchTerm || selectedDate || selectedWasher || selectedPrice);
+  const hasActiveFilter = Boolean(searchTerm || startDate || endDate || selectedWasher || selectedUser || selectedPrice);
 
   const handleClearFilters = () => {
     setSearchTerm('');
-    setSelectedDate('');
+    setStartDate('');
+    setEndDate('');
     setSelectedWasher('');
+    setSelectedUser('');
     setSelectedPrice('');
+    setOpenFilterCol(null);
   };
 
   const handleExportCSV = () => {
@@ -268,51 +302,46 @@ export default function HistoryUsagePage() {
 
           <div className="filter-item">
             <label className="filter-label">
-              <i className="fa-solid fa-calendar-days" style={{ color: '#3b82f6' }}></i> วันที่:
+              <i className="fa-solid fa-calendar-days" style={{ color: '#3b82f6' }}></i> ช่วงเวลา:
             </label>
             <input 
               type="date"
               className="filter-date-input"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              title="ตั้งแต่วันที่"
+              aria-label="ตั้งแต่วันที่"
+            />
+            <span style={{ color: '#64748b', fontSize: '13px', fontWeight: 600 }}>ถึง</span>
+            <input 
+              type="date"
+              className="filter-date-input"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              title="ถึงวันที่"
+              aria-label="ถึงวันที่"
             />
           </div>
 
-          <div className="filter-item">
-            <label className="filter-label">
-              <i className="fa-solid fa-filter" style={{ color: '#3b82f6' }}></i> เครื่อง:
-            </label>
-            <select
-              className="filter-select"
-              value={selectedWasher}
-              onChange={(e) => setSelectedWasher(e.target.value)}
-            >
-              <option value="">ทุกเครื่องซักผ้า</option>
-              {washerOptions.map((wName) => (
-                <option key={wName} value={wName}>
-                  {wName}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="filter-item">
-            <label className="filter-label">
-              <i className="fa-solid fa-tag" style={{ color: '#3b82f6' }}></i> ราคา:
-            </label>
-            <select
-              className="filter-select"
-              value={selectedPrice}
-              onChange={(e) => setSelectedPrice(e.target.value)}
-            >
-              <option value="">ทุกราคา</option>
-              {priceOptions.map((p) => (
-                <option key={p} value={String(p)}>
-                  ฿ {p}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Active column filter badges */}
+          {selectedWasher && (
+            <span className="active-filter-chip">
+              เครื่อง: {selectedWasher}
+              <i className="fa-solid fa-xmark" onClick={() => setSelectedWasher('')} title="ลบตัวกรองนี้"></i>
+            </span>
+          )}
+          {selectedUser && (
+            <span className="active-filter-chip">
+              ผู้ใช้: {selectedUser}
+              <i className="fa-solid fa-xmark" onClick={() => setSelectedUser('')} title="ลบตัวกรองนี้"></i>
+            </span>
+          )}
+          {selectedPrice && (
+            <span className="active-filter-chip">
+              ราคา: ฿{selectedPrice}
+              <i className="fa-solid fa-xmark" onClick={() => setSelectedPrice('')} title="ลบตัวกรองนี้"></i>
+            </span>
+          )}
 
           {hasActiveFilter && (
             <button className="clear-filter-btn" onClick={handleClearFilters} title="ล้างตัวกรองทั้งหมด">
@@ -329,11 +358,165 @@ export default function HistoryUsagePage() {
           <table className="history-table">
             <thead>
               <tr>
-                <th>ลำดับ</th>
+                <th style={{ width: '60px' }}>ลำดับ</th>
                 <th>วันที่ - เวลา</th>
-                <th>เครื่องที่ใช้งาน</th>
-                <th>ผู้ใช้งาน</th>
-                <th>ราคา (บาท)</th>
+
+                {/* เครื่องที่ใช้งาน Dropdown Filter */}
+                <th style={{ position: 'relative' }}>
+                  <div className="th-content">
+                    <span>เครื่องที่ใช้งาน</span>
+                    <button 
+                      className={`th-filter-btn ${selectedWasher ? 'active' : ''}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpenFilterCol(openFilterCol === 'washer' ? null : 'washer');
+                      }}
+                      title="กรองตามเครื่องซักผ้า"
+                      type="button"
+                    >
+                      <i className="fa-solid fa-filter"></i>
+                      {selectedWasher && <span className="filter-dot"></span>}
+                    </button>
+                  </div>
+                  {openFilterCol === 'washer' && (
+                    <div className="th-dropdown-menu" onClick={(e) => e.stopPropagation()}>
+                      <div className="th-dropdown-header">
+                        <span>กรองตามเครื่อง</span>
+                        {selectedWasher && (
+                          <button className="th-dropdown-clear" onClick={() => { setSelectedWasher(''); setOpenFilterCol(null); }}>
+                            ล้าง
+                          </button>
+                        )}
+                      </div>
+                      <div className="th-dropdown-list">
+                        <button 
+                          type="button"
+                          className={`th-dropdown-item ${!selectedWasher ? 'selected' : ''}`}
+                          onClick={() => { setSelectedWasher(''); setOpenFilterCol(null); }}
+                        >
+                          <span>ทั้งหมด</span>
+                          {!selectedWasher && <i className="fa-solid fa-check"></i>}
+                        </button>
+                        {washerOptions.map((wName) => (
+                          <button 
+                            key={wName} 
+                            type="button"
+                            className={`th-dropdown-item ${selectedWasher === wName ? 'selected' : ''}`}
+                            onClick={() => { setSelectedWasher(wName); setOpenFilterCol(null); }}
+                          >
+                            <span>{wName}</span>
+                            {selectedWasher === wName && <i className="fa-solid fa-check"></i>}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </th>
+
+                {/* ผู้ใช้งาน Dropdown Filter */}
+                <th style={{ position: 'relative' }}>
+                  <div className="th-content">
+                    <span>ผู้ใช้งาน</span>
+                    <button 
+                      className={`th-filter-btn ${selectedUser ? 'active' : ''}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpenFilterCol(openFilterCol === 'user' ? null : 'user');
+                      }}
+                      title="กรองตามผู้ใช้งาน"
+                      type="button"
+                    >
+                      <i className="fa-solid fa-filter"></i>
+                      {selectedUser && <span className="filter-dot"></span>}
+                    </button>
+                  </div>
+                  {openFilterCol === 'user' && (
+                    <div className="th-dropdown-menu" onClick={(e) => e.stopPropagation()}>
+                      <div className="th-dropdown-header">
+                        <span>กรองตามผู้ใช้งาน</span>
+                        {selectedUser && (
+                          <button className="th-dropdown-clear" onClick={() => { setSelectedUser(''); setOpenFilterCol(null); }}>
+                            ล้าง
+                          </button>
+                        )}
+                      </div>
+                      <div className="th-dropdown-list">
+                        <button 
+                          type="button"
+                          className={`th-dropdown-item ${!selectedUser ? 'selected' : ''}`}
+                          onClick={() => { setSelectedUser(''); setOpenFilterCol(null); }}
+                        >
+                          <span>ทั้งหมด</span>
+                          {!selectedUser && <i className="fa-solid fa-check"></i>}
+                        </button>
+                        {userOptions.map((uName) => (
+                          <button 
+                            key={uName} 
+                            type="button"
+                            className={`th-dropdown-item ${selectedUser === uName ? 'selected' : ''}`}
+                            onClick={() => { setSelectedUser(uName); setOpenFilterCol(null); }}
+                          >
+                            <span>{uName}</span>
+                            {selectedUser === uName && <i className="fa-solid fa-check"></i>}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </th>
+
+                {/* ราคา (บาท) Dropdown Filter */}
+                <th style={{ position: 'relative' }}>
+                  <div className="th-content">
+                    <span>ราคา (บาท)</span>
+                    <button 
+                      className={`th-filter-btn ${selectedPrice ? 'active' : ''}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpenFilterCol(openFilterCol === 'price' ? null : 'price');
+                      }}
+                      title="กรองตามราคา"
+                      type="button"
+                    >
+                      <i className="fa-solid fa-filter"></i>
+                      {selectedPrice && <span className="filter-dot"></span>}
+                    </button>
+                  </div>
+                  {openFilterCol === 'price' && (
+                    <div className="th-dropdown-menu" onClick={(e) => e.stopPropagation()}>
+                      <div className="th-dropdown-header">
+                        <span>กรองตามราคา</span>
+                        {selectedPrice && (
+                          <button className="th-dropdown-clear" onClick={() => { setSelectedPrice(''); setOpenFilterCol(null); }}>
+                            ล้าง
+                          </button>
+                        )}
+                      </div>
+                      <div className="th-dropdown-list">
+                        <button 
+                          type="button"
+                          className={`th-dropdown-item ${!selectedPrice ? 'selected' : ''}`}
+                          onClick={() => { setSelectedPrice(''); setOpenFilterCol(null); }}
+                        >
+                          <span>ทั้งหมด</span>
+                          {!selectedPrice && <i className="fa-solid fa-check"></i>}
+                        </button>
+                        {priceOptions.map((p) => (
+                          <button 
+                            key={p} 
+                            type="button"
+                            className={`th-dropdown-item ${selectedPrice === String(p) ? 'selected' : ''}`}
+                            onClick={() => { setSelectedPrice(String(p)); setOpenFilterCol(null); }}
+                          >
+                            <span>฿ {p}</span>
+                            {selectedPrice === String(p) && <i className="fa-solid fa-check"></i>}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </th>
+
                 <th>สถานะ</th>
               </tr>
             </thead>

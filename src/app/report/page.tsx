@@ -30,10 +30,26 @@ export default function ReportPage() {
   const [loading, setLoading] = useState(true);
   const [selectedReport, setSelectedReport] = useState<ReportItem | null>(null);
   const [selectedReportIds, setSelectedReportIds] = useState<string[]>([]);
+  const [selectedProblem, setSelectedProblem] = useState<string>('');
   const [selectedWasher, setSelectedWasher] = useState<string>('');
-  const [selectedDate, setSelectedDate] = useState<string>('');
+  const [selectedUser, setSelectedUser] = useState<string>('');
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
+  const [openFilterCol, setOpenFilterCol] = useState<string | null>(null);
   const [hasMounted, setHasMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<'pending' | 'resolved'>('pending');
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (!target.closest('.th-dropdown-menu') && !target.closest('.th-filter-btn')) {
+        setOpenFilterCol(null);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     setHasMounted(true);
@@ -184,27 +200,48 @@ export default function ReportPage() {
     }
   };
 
+  // ดึงรายการปัญหาทั้งหมดสำหรับ Filter
+  const problemOptions = Array.from(
+    new Set(reports.map(r => r.problem).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b, 'th'));
+
   // ดึงรายชื่อเครื่องซักผ้าทั้งหมดสำหรับ Dropdown
   const washerOptions = Array.from(
     new Set(reports.map(r => r.washerName).filter(Boolean))
   ).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
 
-  // ฟังก์ชันตรวจสอบวันที่
-  const isDateMatch = (ts: Date, targetDateStr: string) => {
-    if (!targetDateStr) return true;
-    const year = ts.getFullYear();
-    const month = String(ts.getMonth() + 1).padStart(2, '0');
-    const day = String(ts.getDate()).padStart(2, '0');
-    const localDateStr = `${year}-${month}-${day}`;
-    return localDateStr === targetDateStr;
+  // ดึงรายชื่อผู้รายงานทั้งหมดสำหรับ Filter
+  const userOptions = Array.from(
+    new Set(reports.map(r => r.userName).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b, 'th'));
+
+  // ฟังก์ชันตรวจสอบช่วงวันที่ (รองรับทั้ง startDate และ endDate)
+  const isDateInRange = (ts: Date, startStr: string, endStr: string) => {
+    if (startStr) {
+      const [sYear, sMonth, sDay] = startStr.split('-').map(Number);
+      const start = new Date(sYear, sMonth - 1, sDay, 0, 0, 0, 0);
+      if (ts.getTime() < start.getTime()) return false;
+    }
+    if (endStr) {
+      const [eYear, eMonth, eDay] = endStr.split('-').map(Number);
+      const end = new Date(eYear, eMonth - 1, eDay, 23, 59, 59, 999);
+      if (ts.getTime() > end.getTime()) return false;
+    }
+    return true;
   };
 
-  // ฟังก์ชันกรองตามเงื่อนไข
+  // ฟังก์ชันกรองตามเงื่อนไขทั้งหมด
   const filterReport = (report: ReportItem) => {
+    if (selectedProblem && report.problem !== selectedProblem) {
+      return false;
+    }
     if (selectedWasher && report.washerName !== selectedWasher) {
       return false;
     }
-    if (selectedDate && !isDateMatch(report.timestamp, selectedDate)) {
+    if (selectedUser && report.userName !== selectedUser) {
+      return false;
+    }
+    if (!isDateInRange(report.timestamp, startDate, endDate)) {
       return false;
     }
     return true;
@@ -270,11 +307,15 @@ export default function ReportPage() {
   };
 
   const handleClearFilters = () => {
+    setSelectedProblem('');
     setSelectedWasher('');
-    setSelectedDate('');
+    setSelectedUser('');
+    setStartDate('');
+    setEndDate('');
+    setOpenFilterCol(null);
   };
 
-  const hasActiveFilter = Boolean(selectedWasher || selectedDate);
+  const hasActiveFilter = Boolean(selectedProblem || selectedWasher || selectedUser || startDate || endDate);
 
   if (!hasMounted) return null;
   if (loading) return <div className="loading-container">กำลังดึงข้อมูลรายงาน...</div>;
@@ -330,37 +371,50 @@ export default function ReportPage() {
           <div className="report-filter-bar">
             <div className="filter-group">
               <label className="filter-label">
-                <i className="fa-solid fa-filter" style={{ color: '#3b82f6' }}></i> เครื่องที่:
-              </label>
-              <select
-                className="filter-select"
-                value={selectedWasher}
-                onChange={(e) => setSelectedWasher(e.target.value)}
-              >
-                <option value="">ทุกเครื่องซักผ้า</option>
-                {washerOptions.map((wName) => (
-                  <option key={wName} value={wName}>
-                    {wName}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="filter-group">
-              <label className="filter-label">
-                <i className="fa-solid fa-calendar-days" style={{ color: '#3b82f6' }}></i> วันที่:
+                <i className="fa-solid fa-calendar-days" style={{ color: '#3b82f6' }}></i> ช่วงเวลา:
               </label>
               <input
                 type="date"
                 className="filter-date-input"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                title="ตั้งแต่วันที่"
+                aria-label="ตั้งแต่วันที่"
+              />
+              <span style={{ color: '#64748b', fontSize: '13px', fontWeight: 600 }}>ถึง</span>
+              <input
+                type="date"
+                className="filter-date-input"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                title="ถึงวันที่"
+                aria-label="ถึงวันที่"
               />
             </div>
 
+            {/* Active column filter badges */}
+            {selectedProblem && (
+              <span className="active-filter-chip">
+                ปัญหา: {selectedProblem}
+                <i className="fa-solid fa-xmark" onClick={() => setSelectedProblem('')} title="ลบตัวกรองนี้"></i>
+              </span>
+            )}
+            {selectedWasher && (
+              <span className="active-filter-chip">
+                เครื่อง: {selectedWasher}
+                <i className="fa-solid fa-xmark" onClick={() => setSelectedWasher('')} title="ลบตัวกรองนี้"></i>
+              </span>
+            )}
+            {selectedUser && (
+              <span className="active-filter-chip">
+                ผู้แจ้ง: {selectedUser}
+                <i className="fa-solid fa-xmark" onClick={() => setSelectedUser('')} title="ลบตัวกรองนี้"></i>
+              </span>
+            )}
+
             {hasActiveFilter && (
-              <button className="clear-filter-btn" onClick={handleClearFilters} title="ล้างตัวกรอง">
-                <i className="fa-solid fa-rotate-left"></i> ล้าง
+              <button className="clear-filter-btn" onClick={handleClearFilters} title="ล้างตัวกรองทั้งหมด">
+                <i className="fa-solid fa-rotate-left"></i> ล้างตัวกรอง
               </button>
             )}
 
@@ -385,11 +439,166 @@ export default function ReportPage() {
                           />
                         </th>
                       )}
-                      <th className="report-th">ลำดับ</th>
-                      <th className="report-th">ปัญหา</th>
-                      <th className="report-th">เครื่องที่</th>
+                      <th className="report-th" style={{ width: '60px' }}>ลำดับ</th>
+                      
+                      {/* ปัญหา Dropdown Filter */}
+                      <th className="report-th" style={{ position: 'relative' }}>
+                        <div className="th-content">
+                          <span>ปัญหา</span>
+                          <button 
+                            className={`th-filter-btn ${selectedProblem ? 'active' : ''}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenFilterCol(openFilterCol === 'problem' ? null : 'problem');
+                            }}
+                            title="กรองตามปัญหา"
+                            type="button"
+                          >
+                            <i className="fa-solid fa-filter"></i>
+                            {selectedProblem && <span className="filter-dot"></span>}
+                          </button>
+                        </div>
+                        {openFilterCol === 'problem' && (
+                          <div className="th-dropdown-menu" onClick={(e) => e.stopPropagation()}>
+                            <div className="th-dropdown-header">
+                              <span>กรองตามปัญหา</span>
+                              {selectedProblem && (
+                                <button className="th-dropdown-clear" onClick={() => { setSelectedProblem(''); setOpenFilterCol(null); }}>
+                                  ล้าง
+                                </button>
+                              )}
+                            </div>
+                            <div className="th-dropdown-list">
+                              <button 
+                                type="button"
+                                className={`th-dropdown-item ${!selectedProblem ? 'selected' : ''}`}
+                                onClick={() => { setSelectedProblem(''); setOpenFilterCol(null); }}
+                              >
+                                <span>ทั้งหมด</span>
+                                {!selectedProblem && <i className="fa-solid fa-check"></i>}
+                              </button>
+                              {problemOptions.map((pName) => (
+                                <button 
+                                  key={pName} 
+                                  type="button"
+                                  className={`th-dropdown-item ${selectedProblem === pName ? 'selected' : ''}`}
+                                  onClick={() => { setSelectedProblem(pName); setOpenFilterCol(null); }}
+                                >
+                                  <span>{pName}</span>
+                                  {selectedProblem === pName && <i className="fa-solid fa-check"></i>}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </th>
+
+                      {/* เครื่องที่ Dropdown Filter */}
+                      <th className="report-th" style={{ position: 'relative' }}>
+                        <div className="th-content">
+                          <span>เครื่องที่</span>
+                          <button 
+                            className={`th-filter-btn ${selectedWasher ? 'active' : ''}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenFilterCol(openFilterCol === 'washer' ? null : 'washer');
+                            }}
+                            title="กรองตามเครื่องซักผ้า"
+                            type="button"
+                          >
+                            <i className="fa-solid fa-filter"></i>
+                            {selectedWasher && <span className="filter-dot"></span>}
+                          </button>
+                        </div>
+                        {openFilterCol === 'washer' && (
+                          <div className="th-dropdown-menu" onClick={(e) => e.stopPropagation()}>
+                            <div className="th-dropdown-header">
+                              <span>กรองตามเครื่อง</span>
+                              {selectedWasher && (
+                                <button className="th-dropdown-clear" onClick={() => { setSelectedWasher(''); setOpenFilterCol(null); }}>
+                                  ล้าง
+                                </button>
+                              )}
+                            </div>
+                            <div className="th-dropdown-list">
+                              <button 
+                                type="button"
+                                className={`th-dropdown-item ${!selectedWasher ? 'selected' : ''}`}
+                                onClick={() => { setSelectedWasher(''); setOpenFilterCol(null); }}
+                              >
+                                <span>ทั้งหมด</span>
+                                {!selectedWasher && <i className="fa-solid fa-check"></i>}
+                              </button>
+                              {washerOptions.map((wName) => (
+                                <button 
+                                  key={wName} 
+                                  type="button"
+                                  className={`th-dropdown-item ${selectedWasher === wName ? 'selected' : ''}`}
+                                  onClick={() => { setSelectedWasher(wName); setOpenFilterCol(null); }}
+                                >
+                                  <span>{wName}</span>
+                                  {selectedWasher === wName && <i className="fa-solid fa-check"></i>}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </th>
+
                       <th className="report-th">วันที่รายงาน</th>
-                      <th className="report-th">ผู้แจ้ง</th>
+
+                      {/* ผู้แจ้ง Dropdown Filter */}
+                      <th className="report-th" style={{ position: 'relative' }}>
+                        <div className="th-content">
+                          <span>ผู้แจ้ง</span>
+                          <button 
+                            className={`th-filter-btn ${selectedUser ? 'active' : ''}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenFilterCol(openFilterCol === 'user' ? null : 'user');
+                            }}
+                            title="กรองตามผู้แจ้ง"
+                            type="button"
+                          >
+                            <i className="fa-solid fa-filter"></i>
+                            {selectedUser && <span className="filter-dot"></span>}
+                          </button>
+                        </div>
+                        {openFilterCol === 'user' && (
+                          <div className="th-dropdown-menu" onClick={(e) => e.stopPropagation()}>
+                            <div className="th-dropdown-header">
+                              <span>กรองตามผู้แจ้ง</span>
+                              {selectedUser && (
+                                <button className="th-dropdown-clear" onClick={() => { setSelectedUser(''); setOpenFilterCol(null); }}>
+                                  ล้าง
+                                </button>
+                              )}
+                            </div>
+                            <div className="th-dropdown-list">
+                              <button 
+                                type="button"
+                                className={`th-dropdown-item ${!selectedUser ? 'selected' : ''}`}
+                                onClick={() => { setSelectedUser(''); setOpenFilterCol(null); }}
+                              >
+                                <span>ทั้งหมด</span>
+                                {!selectedUser && <i className="fa-solid fa-check"></i>}
+                              </button>
+                              {userOptions.map((uName) => (
+                                <button 
+                                  key={uName} 
+                                  type="button"
+                                  className={`th-dropdown-item ${selectedUser === uName ? 'selected' : ''}`}
+                                  onClick={() => { setSelectedUser(uName); setOpenFilterCol(null); }}
+                                >
+                                  <span>{uName}</span>
+                                  {selectedUser === uName && <i className="fa-solid fa-check"></i>}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </th>
+
                       <th className="report-th" style={{ textAlign: 'center' }}>รายละเอียด</th>
                       {activeTab === 'pending' && (
                         <th className="report-th" style={{ textAlign: 'center' }}>จัดการ</th>

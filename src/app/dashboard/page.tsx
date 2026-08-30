@@ -356,7 +356,7 @@ export default function DashboardPage() {
 
         <div className="stat-card">
           <div className="stat-header">
-            <span className="stat-title">สถานะเครื่องรวม</span>
+            <span className="stat-title">จำนวนเครื่องที่ว่างทั้งหมด</span>
             <div className="stat-icon icon-status">
               <i className="fa-solid fa-soap"></i>
             </div>
@@ -473,7 +473,7 @@ export default function DashboardPage() {
         {/* Washer Status Grid Section */}
         <div className="washers-card">
           <div className="washers-header">
-            <h2>สถานะรายเครื่อง</h2>
+            <h2>สถานะเครื่องซักผ้ารวม</h2>
           </div>
           <div className="washers-grid">
             {washers.map((washer, index) => {
