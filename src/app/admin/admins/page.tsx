@@ -75,7 +75,7 @@ export default function ManageAdminsPage() {
           Admin_address: formData.address,
           Admin_ID: user.uid
         });
-        alert('สร้างบัญชีผู้ดูแลระบบ (Admin) สำเร็จ');
+        alert('สร้างบัญชีผู้ดูแลระบบ Admin สำเร็จ');
       }
       setIsModalOpen(false);
       setEditingAdmin(null);
