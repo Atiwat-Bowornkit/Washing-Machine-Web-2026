@@ -1,0 +1,162 @@
+/* โครงสร้างหลัก จัดวางซ้าย-ขวา */
+.layoutContainer {
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+}
+
+/* --- แถบเมนูด้านซ้าย (Sidebar) --- */
+.sidebar {
+    width: 260px;
+    background-color: #0b458c;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 4px 0 10px rgba(0,0,0,0.05);
+    z-index: 10;
+}
+
+.logoArea {
+    height: 80px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+}
+
+.logoText {
+    color: white;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.navLinks {
+    list-style: none;
+    flex-grow: 1;
+    padding: 24px 16px;
+    margin: 0;
+}
+
+.navLinks li {
+    margin-bottom: 8px;
+}
+
+.navLinks li a {
+    display: flex;
+    align-items: center;
+    color: rgba(255, 255, 255, 0.7);
+    text-decoration: none;
+    padding: 12px 16px;
+    font-size: 15px;
+    font-weight: 500;
+    border-radius: 12px;
+    transition: all 0.2s ease;
+}
+
+.navLinks li a:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+    color: white;
+}
+
+.navLinks li a.active {
+    background-color: white;
+    color: #0b458c;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+}
+
+.logoutContainer {
+    padding: 24px;
+    border-top: 1px solid rgba(255,255,255,0.1);
+}
+
+.logoutBtn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    background-color: rgba(255,255,255,0.1);
+    border: none;
+    color: white;
+    padding: 12px;
+    border-radius: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.logoutBtn:hover {
+    background-color: #ef4444;
+}
+
+.logoutBtn img {
+    width: 20px;
+    filter: brightness(0) invert(1);
+}
+
+/* --- ส่วนเนื้อหาด้านขวา --- */
+.mainWrapper {
+    flex-grow: 1;
+    display: flex;
+    flex-direction: column;
+    background-color: #f8fafc;
+    overflow: hidden;
+}
+
+/* --- แถบเมนูด้านบน (Top Navbar) --- */
+.topNavbar {
+    height: 70px;
+    background-color: white;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    padding: 0 40px;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.navIcons {
+    display: flex;
+    gap: 24px;
+    align-items: center;
+}
+
+.nav-profile-link {
+    display: flex;
+    align-items: center;
+    text-decoration: none;
+    transition: transform 0.2s;
+}
+
+.nav-profile-link:hover {
+    transform: scale(1.05);
+}
+
+.nav-avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    object-cover: cover;
+    border: 2px solid #e2e8f0;
+    background-color: white;
+}
+
+.navIcons i {
+    cursor: pointer;
+    transition: color 0.2s;
+}
+
+.navIcons i:hover {
+    color: #0b458c;
+}
+
+/* --- พื้นที่เนื้อหาหลัก --- */
+.contentArea {
+    flex-grow: 1;
+    padding: 0;
+    overflow-y: auto;
+    background-color: #f8fafc;
+}
+
