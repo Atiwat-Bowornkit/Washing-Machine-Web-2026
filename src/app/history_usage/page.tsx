@@ -5,13 +5,12 @@ import '@/components/styles/history_usage.css';
 import { collection, query, where, getDocs, doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
-import { UsageHistoryData, UserData } from '@/types/database';
+import { UsageHistoryData } from '@/types/database';
 import { fetchOwnerDormitoryIds } from '@/lib/dormitoryUtils';
 
 interface HistoryItem {
   id: string;
   washerName: string;
-  userName: string;
   price: number;
   timestamp: Date;
   status: string;
@@ -25,7 +24,6 @@ export default function HistoryUsagePage() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [selectedWasher, setSelectedWasher] = useState('');
-  const [selectedUser, setSelectedUser] = useState('');
   const [selectedPrice, setSelectedPrice] = useState('');
   const [openFilterCol, setOpenFilterCol] = useState<string | null>(null);
 
@@ -83,7 +81,6 @@ export default function HistoryUsagePage() {
           washerChunks.push(washerIds.slice(i, i + 30));
         }
 
-        const userCache = new Map<string, string>();
         const unsubscribeList: (() => void)[] = [];
         const historyChunksMap = new Map<number, HistoryItem[]>();
 
@@ -93,29 +90,8 @@ export default function HistoryUsagePage() {
             where('Washer_ID', 'in', chunk) 
           );
 
-          const unsub = onSnapshot(usageQ, async (snapshot) => {
+          const unsub = onSnapshot(usageQ, (snapshot) => {
             const docs = snapshot.docs;
-            
-            // หา User_ID ที่ยังไม่มีใน Cache
-            const missingUserIds = Array.from(new Set(
-              docs.map(d => d.data().User_ID).filter(id => id && !userCache.has(id))
-            )) as string[];
-
-            if (missingUserIds.length > 0) {
-              await Promise.all(missingUserIds.map(async (uid) => {
-                try {
-                  const userSnap = await getDoc(doc(db, 'USER', uid));
-                  if (userSnap.exists()) {
-                    const userData = userSnap.data() as UserData;
-                    userCache.set(uid, userData.User_name || "ไม่ระบุชื่อ");
-                  } else {
-                    userCache.set(uid, "User Not Found");
-                  }
-                } catch {
-                  userCache.set(uid, "Error");
-                }
-              }));
-            }
 
             const chunkData = docs.map((document) => {
               const data = document.data() as UsageHistoryData;
@@ -123,7 +99,6 @@ export default function HistoryUsagePage() {
               return {
                 id: document.id,
                 washerName: washerNameMap.get(data.Washer_ID) || "ไม่ระบุเครื่อง",
-                userName: data.User_ID ? (userCache.get(data.User_ID) || "Loading...") : "General User",
                 price: data.UsageHistory_price || 0,
                 timestamp: ts ? ts.toDate() : new Date(),
                 status: 'Completed'
@@ -166,11 +141,6 @@ export default function HistoryUsagePage() {
     new Set(history.map(item => item.washerName).filter(Boolean))
   ).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
 
-  // ดึงตัวเลือกผู้ใช้งานทั้งหมด
-  const userOptions = Array.from(
-    new Set(history.map(item => item.userName).filter(Boolean))
-  ).sort((a, b) => a.localeCompare(b, 'th'));
-
   // ดึงตัวเลือกราคาทั้งหมด
   const priceOptions = Array.from(
     new Set(history.map(item => item.price).filter(p => typeof p === 'number'))
@@ -192,11 +162,10 @@ export default function HistoryUsagePage() {
   };
 
   const filteredHistory = history.filter(item => {
-    // กรองด้วย Search Term (ชื่อเครื่อง หรือ ผู้ใช้งาน)
+    // กรองด้วย Search Term (ชื่อเครื่อง)
     if (searchTerm) {
       const term = searchTerm.toLowerCase();
-      const matchSearch = item.washerName.toLowerCase().includes(term) ||
-                          item.userName.toLowerCase().includes(term);
+      const matchSearch = item.washerName.toLowerCase().includes(term);
       if (!matchSearch) return false;
     }
 
@@ -210,11 +179,6 @@ export default function HistoryUsagePage() {
       return false;
     }
 
-    // กรองด้วยผู้ใช้งาน
-    if (selectedUser && item.userName !== selectedUser) {
-      return false;
-    }
-
     // กรองด้วยราคา
     if (selectedPrice && String(item.price) !== selectedPrice) {
       return false;
@@ -224,14 +188,13 @@ export default function HistoryUsagePage() {
   });
 
   const totalFilteredIncome = filteredHistory.reduce((sum, item) => sum + (item.price || 0), 0);
-  const hasActiveFilter = Boolean(searchTerm || startDate || endDate || selectedWasher || selectedUser || selectedPrice);
+  const hasActiveFilter = Boolean(searchTerm || startDate || endDate || selectedWasher || selectedPrice);
 
   const handleClearFilters = () => {
     setSearchTerm('');
     setStartDate('');
     setEndDate('');
     setSelectedWasher('');
-    setSelectedUser('');
     setSelectedPrice('');
     setOpenFilterCol(null);
   };
@@ -243,13 +206,12 @@ export default function HistoryUsagePage() {
     }
 
     // Header ของ CSV
-    const headers = ['วันที่-เวลา', 'เครื่องที่ใช้งาน', 'ผู้ใช้งาน', 'ราคา (บาท)', 'สถานะ'];
+    const headers = ['วันที่-เวลา', 'เครื่องที่ใช้งาน', 'ราคา (บาท)', 'สถานะ'];
     
     // ข้อมูลใน CSV จากรายการที่กรอง
     const csvData = filteredHistory.map(item => [
       `"${item.timestamp.toLocaleString('th-TH')}"`,
       `"${item.washerName}"`,
-      `"${item.userName}"`,
       item.price,
       'สำเร็จ'
     ]);
@@ -293,7 +255,7 @@ export default function HistoryUsagePage() {
           <div className="filter-item search-wrapper">
             <input 
               type="text" 
-              placeholder="ค้นหาชื่อเครื่อง หรือ ผู้ใช้งาน..." 
+              placeholder="ค้นหาชื่อเครื่องซักผ้า..." 
               className="search-input"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -330,12 +292,6 @@ export default function HistoryUsagePage() {
               <i className="fa-solid fa-xmark" onClick={() => setSelectedWasher('')} title="ลบตัวกรองนี้"></i>
             </span>
           )}
-          {selectedUser && (
-            <span className="active-filter-chip">
-              ผู้ใช้: {selectedUser}
-              <i className="fa-solid fa-xmark" onClick={() => setSelectedUser('')} title="ลบตัวกรองนี้"></i>
-            </span>
-          )}
           {selectedPrice && (
             <span className="active-filter-chip">
               ราคา: ฿{selectedPrice}
@@ -350,7 +306,15 @@ export default function HistoryUsagePage() {
           )}
 
           <div className="filter-summary-badge">
-            แสดง <strong>{filteredHistory.length}</strong> รายการ (รายได้รวม <strong>฿{totalFilteredIncome.toLocaleString()}</strong>)
+            <span className="summary-item">
+              <i className="fa-solid fa-list-check summary-icon-count"></i>
+              <span>แสดง <strong className="summary-highlight">{filteredHistory.length}</strong> รายการ</span>
+            </span>
+            <span className="summary-divider"></span>
+            <span className="summary-item">
+              <i className="fa-solid fa-coins summary-icon-revenue"></i>
+              <span>รายได้รวม <strong className="summary-revenue">฿{totalFilteredIncome.toLocaleString()}</strong></span>
+            </span>
           </div>
         </div>
 
@@ -406,58 +370,6 @@ export default function HistoryUsagePage() {
                           >
                             <span>{wName}</span>
                             {selectedWasher === wName && <i className="fa-solid fa-check"></i>}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </th>
-
-                {/* ผู้ใช้งาน Dropdown Filter */}
-                <th style={{ position: 'relative' }}>
-                  <div className="th-content">
-                    <span>ผู้ใช้งาน</span>
-                    <button 
-                      className={`th-filter-btn ${selectedUser ? 'active' : ''}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setOpenFilterCol(openFilterCol === 'user' ? null : 'user');
-                      }}
-                      title="กรองตามผู้ใช้งาน"
-                      type="button"
-                    >
-                      <i className="fa-solid fa-filter"></i>
-                      {selectedUser && <span className="filter-dot"></span>}
-                    </button>
-                  </div>
-                  {openFilterCol === 'user' && (
-                    <div className="th-dropdown-menu" onClick={(e) => e.stopPropagation()}>
-                      <div className="th-dropdown-header">
-                        <span>กรองตามผู้ใช้งาน</span>
-                        {selectedUser && (
-                          <button className="th-dropdown-clear" onClick={() => { setSelectedUser(''); setOpenFilterCol(null); }}>
-                            ล้าง
-                          </button>
-                        )}
-                      </div>
-                      <div className="th-dropdown-list">
-                        <button 
-                          type="button"
-                          className={`th-dropdown-item ${!selectedUser ? 'selected' : ''}`}
-                          onClick={() => { setSelectedUser(''); setOpenFilterCol(null); }}
-                        >
-                          <span>ทั้งหมด</span>
-                          {!selectedUser && <i className="fa-solid fa-check"></i>}
-                        </button>
-                        {userOptions.map((uName) => (
-                          <button 
-                            key={uName} 
-                            type="button"
-                            className={`th-dropdown-item ${selectedUser === uName ? 'selected' : ''}`}
-                            onClick={() => { setSelectedUser(uName); setOpenFilterCol(null); }}
-                          >
-                            <span>{uName}</span>
-                            {selectedUser === uName && <i className="fa-solid fa-check"></i>}
                           </button>
                         ))}
                       </div>
@@ -523,11 +435,11 @@ export default function HistoryUsagePage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={6} style={{textAlign: 'center', padding: '40px'}}>กำลังโหลดข้อมูล...</td>
+                  <td colSpan={5} style={{textAlign: 'center', padding: '40px'}}>กำลังโหลดข้อมูล...</td>
                 </tr>
               ) : filteredHistory.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{textAlign: 'center', padding: '40px'}}>
+                  <td colSpan={5} style={{textAlign: 'center', padding: '40px'}}>
                     {hasActiveFilter ? 'ไม่พบข้อมูลที่ตรงกับเงื่อนไขการค้นหา' : 'ไม่พบข้อมูลประวัติการใช้งาน'}
                   </td>
                 </tr>
@@ -542,7 +454,6 @@ export default function HistoryUsagePage() {
                       })}
                     </td>
                     <td style={{fontWeight: '600'}}>{item.washerName}</td>
-                    <td>{item.userName}</td>
                     <td className="price-tag">฿ {item.price}</td>
                     <td>
                       <span className="status-badge status-completed">สำเร็จ</span>

@@ -23,3 +23,39 @@ button, input, select, textarea, optgroup {
   font-family: inherit;
 }
 
+/* Status Pill Global */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-pill.ready {
+  background-color: #dcfce7;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+.status-pill.busy {
+  background-color: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.status-pill.maintenance {
+  background-color: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fecdd3;
+}
+
+.status-pill.offline {
+  background-color: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+}
+

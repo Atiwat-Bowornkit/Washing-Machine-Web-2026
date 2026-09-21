@@ -119,21 +119,63 @@
 
 .filter-summary-badge {
     margin-left: auto;
-    font-size: 13px;
-    color: #64748b;
-    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 18px;
+    background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
+    border: 1.5px solid #86efac;
+    border-radius: 14px;
+    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.12);
+    font-size: 14px;
+    color: #334155;
+    font-weight: 600;
     white-space: nowrap;
-    background-color: #f1f5f9;
-    padding: 6px 14px;
-    border-radius: 20px;
+    transition: all 0.2s ease;
 }
 
-.filter-summary-badge strong {
+.filter-summary-badge:hover {
+    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.2);
+    border-color: #4ade80;
+}
+
+.summary-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.summary-icon-count {
+    color: #2563eb;
+    font-size: 14px;
+}
+
+.summary-icon-revenue {
+    color: #059669;
+    font-size: 15px;
+}
+
+.summary-divider {
+    width: 1.5px;
+    height: 18px;
+    background-color: #86efac;
+}
+
+.summary-highlight {
     color: #0f172a;
+    font-weight: 700;
+    font-size: 15px;
+}
+
+.summary-revenue {
+    color: #15803d;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
 }
 
 .history-table-wrapper {
-    overflow-x: auto;
+    overflow: visible;
 }
 
 .history-table {
@@ -344,4 +386,13 @@
 .active-filter-chip i:hover {
     color: #ef4444;
 }
+
+@media (max-width: 768px) {
+    .filter-summary-badge {
+        margin-left: 0;
+        width: 100%;
+        justify-content: space-between;
+    }
+}
+
 

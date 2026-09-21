@@ -309,9 +309,14 @@ export default function DashboardPage() {
   }, [washers, brokenWasherIds, selectedWasher]);
 
   const toggleStatus = async (washer: WasherData) => {
-    const currentParsed = parseWasherStatus(washer.Washer_status);
-    // ถ้าปิดปรับปรุงอยู่ ("2") -> ให้เปิดใช้งาน ("0")
-    // ถ้าสถานะอื่น ("0" หรือ "1") -> ให้ปิดปรับปรุง ("2")
+    const isReportedBroken = brokenWasherIds.has(washer.id);
+    const currentParsed = isReportedBroken ? 'maintenance' : parseWasherStatus(washer.Washer_status);
+    if (currentParsed === 'busy') {
+      alert("ไม่สามารถปิดปรับปรุงได้ขณะเครื่องกำลังทำงาน");
+      return;
+    }
+    // ถ้าปิดปรับปรุงอยู่ ("2" หรือมีปัญหาแจ้งซ่อม) -> ให้เปิดใช้งาน ("0")
+    // ถ้าสถานะอื่น ("0") -> ให้ปิดปรับปรุง ("2")
     const newDbStatus = currentParsed === 'maintenance' ? '0' : '2';
     const confirmMsg = newDbStatus === '2' 
       ? `คุณต้องการปิดปรับปรุง ${washer.Washer_name} ใช่หรือไม่?`
@@ -523,52 +528,68 @@ export default function DashboardPage() {
 
       {/* Washer Detail Modal */}
       {selectedWasher && (() => {
-        const modalStatusKey = parseWasherStatus(selectedWasher.Washer_status);
+        const currentWasher = washers.find(w => w.id === selectedWasher.id) || selectedWasher;
+        const isReportedBroken = brokenWasherIds.has(currentWasher.id);
+        const modalStatusKey = isReportedBroken ? 'maintenance' : parseWasherStatus(currentWasher.Washer_status);
         const isMaintenance = modalStatusKey === 'maintenance';
-        return (
-          <div className="modal-overlay" onClick={() => setSelectedWasher(null)}>
-            <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '400px', padding: '0', overflow: 'hidden' }}>
-              <div className="washer-detail-card" style={{ margin: '0', boxShadow: 'none', border: 'none' }}>
-                <div className="washer-card-header">
-                  <div className="washer-name-group">
-                    <h3>{selectedWasher.Washer_name || 'เครื่องซักผ้า'}</h3>
-                  </div>
-                  <button 
-                    onClick={() => setSelectedWasher(null)}
-                    style={{ background: 'none', border: 'none', fontSize: '20px', color: '#94a3b8', cursor: 'pointer' }}
-                  >×</button>
-                </div>
+        const isBusy = modalStatusKey === 'busy';
 
-                <div className="washer-specs">
-                  <div className="spec-item">
-                    <span className="spec-label">หอพัก</span>
-                    <span className="spec-value">{dormNames.get(selectedWasher.Dormitory_ID) || 'ไม่ระบุ'}</span>
+        return (
+          <div className="washer-modal-overlay" onClick={() => setSelectedWasher(null)}>
+            <div className="washer-modal-content" onClick={(e) => e.stopPropagation()}>
+              <div className="washer-modal-header">
+                <h3 className="washer-modal-title">
+                  <i className="fa-solid fa-soap" style={{ color: '#3b82f6' }}></i>
+                  {currentWasher.Washer_name || 'เครื่องซักผ้า'}
+                </h3>
+                <button 
+                  className="washer-modal-close"
+                  onClick={() => setSelectedWasher(null)}
+                  title="ปิด"
+                >
+                  <i className="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+
+              <div className="washer-modal-body">
+                <div className="washer-modal-specs">
+                  <div className="washer-modal-spec-item">
+                    <span className="washer-modal-spec-label">หอพัก</span>
+                    <span className="washer-modal-spec-value">{dormNames.get(currentWasher.Dormitory_ID) || 'ไม่ระบุ'}</span>
                   </div>
-                  <div className="spec-item">
-                    <span className="spec-label">ประเภท</span>
-                    <span className="spec-value">{selectedWasher.Washer_type || 'ฝาหน้า'}</span>
+                  <div className="washer-modal-spec-item">
+                    <span className="washer-modal-spec-label">ประเภท</span>
+                    <span className="washer-modal-spec-value">{currentWasher.Washer_type || 'ฝาหน้า'}</span>
                   </div>
-                  <div className="spec-item">
-                    <span className="spec-label">ราคาเริ่มต้น</span>
-                    <span className="spec-value">฿ {selectedWasher.Washer_price ?? '30'}</span>
+                  <div className="washer-modal-spec-item">
+                    <span className="washer-modal-spec-label">ราคาเริ่มต้น</span>
+                    <span className="washer-modal-spec-value">฿ {currentWasher.Washer_price ?? 30}</span>
                   </div>
-                  <div className="spec-item">
-                    <span className="spec-label">สถานะ</span>
-                    <span className={`status-pill ${modalStatusKey}`} style={{ display: 'inline-block', width: 'fit-content' }}>
-                      {formatWasherStatusLabel(selectedWasher.Washer_status)}
+                  <div className="washer-modal-spec-item">
+                    <span className="washer-modal-spec-label">สถานะ</span>
+                    <span className={`status-pill ${modalStatusKey}`}>
+                      {formatWasherStatusLabel(isReportedBroken ? '2' : currentWasher.Washer_status)}
                     </span>
                   </div>
                 </div>
+              </div>
 
-                <div className="washer-actions">
-                  <button 
-                    className="action-btn btn-secondary"
-                    onClick={() => toggleStatus(selectedWasher)}
-                  >
-                    <i className={`fa-solid ${isMaintenance ? 'fa-play' : 'fa-wrench'}`}></i>
-                    {isMaintenance ? 'เปิดใช้งาน' : 'ปิดปรับปรุง'}
-                  </button>
-                </div>
+              <div className="washer-modal-footer">
+                <button 
+                  className={`washer-modal-btn ${isMaintenance ? 'washer-modal-btn-open' : 'washer-modal-btn-maint'}`}
+                  onClick={() => toggleStatus(currentWasher)}
+                  disabled={isBusy}
+                  title={isBusy ? "ไม่สามารถปิดปรับปรุงได้ขณะเครื่องกำลังทำงาน" : ""}
+                >
+                  <i className={`fa-solid ${isMaintenance ? 'fa-play' : 'fa-wrench'}`}></i>
+                  <span>{isMaintenance ? 'เปิดใช้งาน' : 'ปิดปรับปรุง'}</span>
+                </button>
+                <button 
+                  className="washer-modal-btn washer-modal-btn-close"
+                  onClick={() => setSelectedWasher(null)}
+                >
+                  ปิด
+                </button>
               </div>
             </div>
           </div>
