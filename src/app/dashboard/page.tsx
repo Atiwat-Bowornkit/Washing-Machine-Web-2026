@@ -1,57 +1,94 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import '@/components/styles/dashboard.css';
 import '@/components/styles/washer_info.css';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 
 import { collection, onSnapshot, query, where, getDocs, doc, updateDoc, documentId } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
-import { WasherData, ReportData, UsageHistoryData, parseWasherStatus, parseReportStatus, formatWasherStatusLabel } from '@/types/database';
+import { WasherData, ReportData, parseWasherStatus, parseReportStatus, formatWasherStatusLabel } from '@/types/database';
 import { fetchOwnerDormitoryIds, fetchWasherTypesMap } from '@/lib/dormitoryUtils';
 
-interface ChartData {
+type AnalyticsPeriod = 'today' | '7days' | 'month' | 'year' | 'custom';
+
+interface AnalyticsPoint {
   name: string;
   revenue: number;
+  usage: number;
+  energy: number;
 }
 
-const initialDaily: ChartData[] = [
-  { name: '00:00-06:00', revenue: 0 }, { name: '06:00-12:00', revenue: 0 }, 
-  { name: '12:00-18:00', revenue: 0 }, { name: '18:00-23:59', revenue: 0 }
+const mockAnalyticsData: Record<Exclude<AnalyticsPeriod, 'custom'>, AnalyticsPoint[]> = {
+  today: [
+    { name: '00:00', revenue: 120, usage: 4, energy: 2.8 },
+    { name: '04:00', revenue: 90, usage: 3, energy: 2.1 },
+    { name: '08:00', revenue: 360, usage: 12, energy: 8.4 },
+    { name: '12:00', revenue: 540, usage: 18, energy: 12.6 },
+    { name: '16:00', revenue: 690, usage: 23, energy: 16.1 },
+    { name: '20:00', revenue: 780, usage: 26, energy: 18.2 },
+  ],
+  '7days': [
+    { name: 'จ.', revenue: 1450, usage: 48, energy: 34.2 },
+    { name: 'อ.', revenue: 1740, usage: 58, energy: 41.1 },
+    { name: 'พ.', revenue: 1380, usage: 46, energy: 32.5 },
+    { name: 'พฤ.', revenue: 1920, usage: 64, energy: 45.4 },
+    { name: 'ศ.', revenue: 2250, usage: 75, energy: 52.8 },
+    { name: 'ส.', revenue: 2640, usage: 88, energy: 61.9 },
+    { name: 'อา.', revenue: 2310, usage: 77, energy: 54.1 },
+  ],
+  month: [
+    { name: 'สัปดาห์ 1', revenue: 7840, usage: 261, energy: 184.2 },
+    { name: 'สัปดาห์ 2', revenue: 8650, usage: 288, energy: 203.3 },
+    { name: 'สัปดาห์ 3', revenue: 7390, usage: 246, energy: 173.7 },
+    { name: 'สัปดาห์ 4', revenue: 9210, usage: 307, energy: 216.4 },
+  ],
+  year: [
+    { name: 'ม.ค.', revenue: 28200, usage: 940, energy: 662.4 },
+    { name: 'ก.พ.', revenue: 26100, usage: 870, energy: 613.1 },
+    { name: 'มี.ค.', revenue: 31400, usage: 1047, energy: 737.8 },
+    { name: 'เม.ย.', revenue: 29800, usage: 993, energy: 700.3 },
+    { name: 'พ.ค.', revenue: 33600, usage: 1120, energy: 789.6 },
+    { name: 'มิ.ย.', revenue: 35200, usage: 1173, energy: 827.2 },
+    { name: 'ก.ค.', revenue: 34100, usage: 1137, energy: 801.4 },
+    { name: 'ส.ค.', revenue: 36900, usage: 1230, energy: 867.2 },
+    { name: 'ก.ย.', revenue: 32800, usage: 1093, energy: 770.8 },
+    { name: 'ต.ค.', revenue: 37400, usage: 1247, energy: 878.9 },
+    { name: 'พ.ย.', revenue: 39100, usage: 1303, energy: 918.2 },
+    { name: 'ธ.ค.', revenue: 41200, usage: 1373, energy: 967.6 },
+  ],
+};
+
+const mockTimeSlotData = [
+  { name: '00:00-06:00', usage: 26 },
+  { name: '06:00-12:00', usage: 64 },
+  { name: '12:00-18:00', usage: 91 },
+  { name: '18:00-24:00', usage: 118 },
 ];
 
-const initialYearly: ChartData[] = [
-  { name: 'ม.ค.', revenue: 0 }, { name: 'ก.พ.', revenue: 0 }, { name: 'มี.ค.', revenue: 0 }, 
-  { name: 'เม.ย.', revenue: 0 }, { name: 'พ.ค.', revenue: 0 }, { name: 'มิ.ย.', revenue: 0 },
-  { name: 'ก.ค.', revenue: 0 }, { name: 'ส.ค.', revenue: 0 }, { name: 'ก.ย.', revenue: 0 },
-  { name: 'ต.ค.', revenue: 0 }, { name: 'พ.ย.', revenue: 0 }, { name: 'ธ.ค.', revenue: 0 }
-];
+const getScopeFactor = (dormitoryId: string, washerId: string) => {
+  if (washerId) return 0.18;
+  if (dormitoryId) return 0.56;
+  return 1;
+};
 
 export default function DashboardPage() {
   const { ownerData } = useAuth();
-  const [timeMode, setTimeMode] = useState('monthly');
-  const [dailyData, setDailyData] = useState<ChartData[]>(initialDaily);
-  
-  // Initialize monthlyData with current month's dates
-  const [monthlyData, setMonthlyData] = useState<ChartData[]>(() => {
-    const now = new Date();
-    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    return Array.from({ length: daysInMonth }, (_, i) => ({ name: `${i + 1}`, revenue: 0 }));
-  });
-  
-  const [yearlyData, setYearlyData] = useState<ChartData[]>(initialYearly);
-  const [customData, setCustomData] = useState<ChartData[]>([]);
-  
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-
-  const [washerStatus, setWasherStatus] = useState({ available: 0, total: 0 });
   const [washers, setWashers] = useState<WasherData[]>([]); 
   const [pendingReports, setPendingReports] = useState(0);
   const [brokenWasherIds, setBrokenWasherIds] = useState<Set<string>>(new Set());
   const [dormNames, setDormNames] = useState<Map<string, string>>(new Map());
   const [selectedWasher, setSelectedWasher] = useState<WasherData | null>(null);
+  const [selectedDormFilter, setSelectedDormFilter] = useState('');
+  const [selectedWasherFilter, setSelectedWasherFilter] = useState('');
+  const [analyticsPeriod, setAnalyticsPeriod] = useState<AnalyticsPeriod>('7days');
+  const [analyticsStartDate, setAnalyticsStartDate] = useState('');
+  const [analyticsEndDate, setAnalyticsEndDate] = useState('');
+
+  useEffect(() => {
+    setSelectedWasherFilter('');
+  }, [selectedDormFilter]);
 
   useEffect(() => {
     if (!ownerData?.id) return;
@@ -65,7 +102,6 @@ export default function DashboardPage() {
         const dormIds = await fetchOwnerDormitoryIds(ownerData.id);
 
         if (dormIds.length === 0) {
-          setWasherStatus({ available: 0, total: 0 });
           setWashers([]);
           setPendingReports(0);
           return;
@@ -90,7 +126,6 @@ export default function DashboardPage() {
         }
 
         const washerList: WasherData[] = [];
-        const currentWasherIds: string[] = [];
 
         for (const chunk of dormChunks) {
           const washersSnapshot = await getDocs(query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', chunk)));
@@ -106,23 +141,17 @@ export default function DashboardPage() {
               Washer_type: effectiveType,
               Washer_price: effectivePrice,
             });
-            currentWasherIds.push(d.id);
           });
         }
         
         washerList.sort((a, b) => String(a.Washer_name || "").localeCompare(String(b.Washer_name || "")));
         setWashers(washerList);
 
-        if (currentWasherIds.length > 0) {
-          setupUsageListener(currentWasherIds);
-        }
-
         // Subscribe to washers for real-time status updates
         const unsubWashersList: (() => void)[] = [];
         dormChunks.forEach(chunk => {
           const unsub = onSnapshot(query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', chunk)), (snapshot) => {
             const updatedList: WasherData[] = [];
-            const updatedIds: string[] = [];
             snapshot.forEach((d) => {
               const data = d.data() as WasherData;
               const typeInfo = data.Washer_type_ID ? washerTypeMap.get(data.Washer_type_ID) : null;
@@ -135,11 +164,9 @@ export default function DashboardPage() {
                 Washer_type: effectiveType,
                 Washer_price: effectivePrice,
               });
-              updatedIds.push(d.id);
             });
             updatedList.sort((a, b) => String(a.Washer_name || "").localeCompare(String(b.Washer_name || "")));
             setWashers(updatedList);
-            setupUsageListener(updatedIds);
           });
           unsubWashersList.push(unsub);
         });
@@ -183,130 +210,22 @@ export default function DashboardPage() {
       }
     };
 
-    let unsubscribeUsageList: (() => void)[] = [];
-    const setupUsageListener = (washerIds: string[]) => {
-      unsubscribeUsageList.forEach(unsub => unsub());
-      unsubscribeUsageList = [];
-      
-      const now = new Date();
-      const currentYear = now.getFullYear();
-      const currentMonth = now.getMonth();
-      const startOfYear = new Date(currentYear, 0, 1);
-      
-      const chunks: string[][] = [];
-      for (let i = 0; i < washerIds.length; i += 30) {
-        chunks.push(washerIds.slice(i, i + 30));
-      }
-
-      const chunkResults = new Map<number, UsageHistoryData[]>();
-
-      chunks.forEach((chunk, index) => {
-        const usageRef = collection(db, 'USAGE_HISTORY');
-        const q = query(
-          usageRef, 
-          where('Washer_ID', 'in', chunk)
-        );
-
-        const unsub = onSnapshot(q, (snapshot) => {
-          const rawDocs = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as UsageHistoryData));
-          chunkResults.set(index, rawDocs);
-          aggregateAndSetData(Array.from(chunkResults.values()).flat(), now, currentYear, currentMonth);
-        }, (error) => {
-          console.error(`Firebase Query Error (Chunk ${index}):`, error);
-        });
-        
-        unsubscribeUsageList.push(unsub);
-      });
-    };
-
-    const aggregateAndSetData = (allDocs: UsageHistoryData[], now: Date, currentYear: number, currentMonth: number) => {
-      const newDaily = JSON.parse(JSON.stringify(initialDaily));
-      const newYearly = JSON.parse(JSON.stringify(initialYearly));
-      const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-      const newMonthly = Array.from({ length: daysInMonth }, (_, i) => ({ name: `${i + 1}`, revenue: 0 }));
-      const customMap = new Map<string, number>();
-
-      allDocs.forEach((data) => {
-        const timestamp = data.UsageHistory_timestamp || data.created_at;
-        if (!timestamp || data.UsageHistory_price === undefined) return;
-
-        const usageDate = timestamp.toDate();
-        const price = Number(data.UsageHistory_price) || 0;
-        const usageYear = usageDate.getFullYear();
-        const usageMonth = usageDate.getMonth();
-
-        // รายวัน (ของวันนี้)
-        if (usageDate.toDateString() === now.toDateString()) {
-          const hour = usageDate.getHours();
-          if (hour < 6) newDaily[0].revenue += price;
-          else if (hour < 12) newDaily[1].revenue += price;
-          else if (hour < 18) newDaily[2].revenue += price;
-          else newDaily[3].revenue += price;
-        }
-
-        // รายเดือน (ของเดือนนี้)
-        if (usageMonth === currentMonth && usageYear === currentYear) {
-          newMonthly[usageDate.getDate() - 1].revenue += price;
-        }
-
-        // รายปี (ของปีนี้)
-        if (usageYear === currentYear) {
-          newYearly[usageMonth].revenue += price;
-        }
-
-        // ช่วงเวลาที่กำหนด (Custom Range)
-        if (startDate && endDate) {
-          const start = new Date(startDate);
-          start.setHours(0, 0, 0, 0);
-          const end = new Date(endDate);
-          end.setHours(23, 59, 59, 999);
-
-          if (usageDate >= start && usageDate <= end) {
-            const dateStr = usageDate.toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit' });
-            customMap.set(dateStr, (customMap.get(dateStr) || 0) + price);
-          }
-        }
-      });
-
-      setDailyData(newDaily);
-      setMonthlyData(newMonthly);
-      setYearlyData(newYearly);
-
-      if (startDate && endDate) {
-        const sortedCustom = Array.from(customMap.entries())
-          .map(([name, revenue]) => ({ name, revenue }))
-          .sort((a, b) => a.name.localeCompare(b.name));
-        setCustomData(sortedCustom);
-      }
-    };
-
     fetchData();
 
     return () => {
-      unsubscribeUsageList.forEach(unsub => unsub());
       if (unsubscribeWashersCleanup) unsubscribeWashersCleanup();
       if (unsubscribeReportsCleanup) unsubscribeReportsCleanup();
     };
-  }, [ownerData?.id, startDate, endDate]);
+  }, [ownerData?.id]);
 
   useEffect(() => {
-    const total = washers.length;
-    let available = 0;
-    washers.forEach(w => {
-      const statusKey = parseWasherStatus(w.Washer_status);
-      if (statusKey === 'ready' && !brokenWasherIds.has(w.id)) {
-        available++;
-      }
-    });
-    setWasherStatus({ available, total });
-
     if (selectedWasher) {
       const updated = washers.find(w => w.id === selectedWasher.id);
       if (updated && updated.Washer_status !== selectedWasher.Washer_status) {
         setSelectedWasher(updated);
       }
     }
-  }, [washers, brokenWasherIds, selectedWasher]);
+  }, [washers, selectedWasher]);
 
   const toggleStatus = async (washer: WasherData) => {
     const isReportedBroken = brokenWasherIds.has(washer.id);
@@ -334,154 +253,343 @@ export default function DashboardPage() {
     }
   };
 
-  const currentChartData = 
-    timeMode === 'daily' ? dailyData : 
-    timeMode === 'monthly' ? monthlyData : 
-    timeMode === 'yearly' ? yearlyData : 
-    customData;
+  const dormitoryOptions = useMemo(
+    () => Array.from(dormNames.entries()).sort(([, nameA], [, nameB]) => nameA.localeCompare(nameB, 'th')),
+    [dormNames]
+  );
 
-  const todayTotalRevenue = dailyData.reduce((sum, item) => sum + item.revenue, 0);
+  const washerFilterOptions = useMemo(
+    () => washers.filter(washer => !selectedDormFilter || washer.Dormitory_ID === selectedDormFilter),
+    [washers, selectedDormFilter]
+  );
+
+  const visibleWashers = useMemo(
+    () => washerFilterOptions.filter(washer => !selectedWasherFilter || washer.id === selectedWasherFilter),
+    [washerFilterOptions, selectedWasherFilter]
+  );
+
+  const visibleWasherStatus = useMemo(() => ({
+    total: visibleWashers.length,
+    available: visibleWashers.filter(
+      washer => parseWasherStatus(washer.Washer_status) === 'ready' && !brokenWasherIds.has(washer.id)
+    ).length,
+  }), [brokenWasherIds, visibleWashers]);
+
+  const analyticsTrendData = useMemo(() => {
+    const source = analyticsPeriod === 'custom' ? mockAnalyticsData['7days'] : mockAnalyticsData[analyticsPeriod];
+    const factor = getScopeFactor(selectedDormFilter, selectedWasherFilter);
+
+    return source.map(point => ({
+      ...point,
+      revenue: Math.round(point.revenue * factor),
+      usage: Math.max(1, Math.round(point.usage * factor)),
+      energy: Number((point.energy * factor).toFixed(1)),
+    }));
+  }, [analyticsPeriod, selectedDormFilter, selectedWasherFilter]);
+
+  const analyticsTotals = useMemo(
+    () => analyticsTrendData.reduce(
+      (totals, point) => ({
+        revenue: totals.revenue + point.revenue,
+        usage: totals.usage + point.usage,
+        energy: Number((totals.energy + point.energy).toFixed(1)),
+      }),
+      { revenue: 0, usage: 0, energy: 0 }
+    ),
+    [analyticsTrendData]
+  );
+
+  const scopedPendingReports = useMemo(() => {
+    if (selectedWasherFilter) return brokenWasherIds.has(selectedWasherFilter) ? 1 : 0;
+    if (selectedDormFilter) {
+      return washers.filter(
+        washer => washer.Dormitory_ID === selectedDormFilter && brokenWasherIds.has(washer.id)
+      ).length;
+    }
+    return pendingReports;
+  }, [brokenWasherIds, pendingReports, selectedDormFilter, selectedWasherFilter, washers]);
+
+  const scopedTimeSlotData = useMemo(() => {
+    const factor = getScopeFactor(selectedDormFilter, selectedWasherFilter);
+    return mockTimeSlotData.map(item => ({
+      ...item,
+      usage: Math.max(1, Math.round(item.usage * factor)),
+    }));
+  }, [selectedDormFilter, selectedWasherFilter]);
+
+  const washerRevenueData = useMemo(() => {
+    const source = visibleWashers.length > 0
+      ? visibleWashers.slice(0, 8)
+      : [
+          { id: 'mock-1', Washer_name: 'เครื่อง 1', Washer_price: 30 } as WasherData,
+          { id: 'mock-2', Washer_name: 'เครื่อง 2', Washer_price: 30 } as WasherData,
+          { id: 'mock-3', Washer_name: 'เครื่อง 3', Washer_price: 40 } as WasherData,
+          { id: 'mock-4', Washer_name: 'เครื่อง 4', Washer_price: 40 } as WasherData,
+        ];
+
+    return source.map((washer, index) => ({
+      name: washer.Washer_name || `เครื่อง ${index + 1}`,
+      revenue: (Number(washer.Washer_price) || 30) * (24 + index * 7),
+    }));
+  }, [visibleWashers]);
+
+  const selectedDormName = selectedDormFilter ? dormNames.get(selectedDormFilter) : '';
+  const selectedWasherName = selectedWasherFilter
+    ? washers.find(washer => washer.id === selectedWasherFilter)?.Washer_name
+    : '';
+  const analyticsScopeLabel = selectedWasherName || selectedDormName || 'ทุกหอพัก';
+
+  const clearAnalyticsFilters = () => {
+    setSelectedDormFilter('');
+    setSelectedWasherFilter('');
+    setAnalyticsPeriod('7days');
+    setAnalyticsStartDate('');
+    setAnalyticsEndDate('');
+  };
 
   return (
-    <div className="dashboard-wrapper">
-      {/* Stats Cards Row */}
-      <div className="stats-grid">
-        <div className="stat-card">
-          <div className="stat-header">
-            <span className="stat-title">รายได้วันนี้</span>
-            <div className="stat-icon icon-revenue">
-              <i className="fa-solid fa-baht-sign"></i>
+    <div className="dashboard-wrapper owner-dashboard">
+      <section className="analytics-heading">
+        <div>
+          <span className="analytics-eyebrow">WASHING MACHINE ANALYTICS</span>
+          <h1>ภาพรวมการใช้บริการ</h1>
+          <p>ติดตามรายได้ จำนวนการใช้งาน การใช้ไฟฟ้า และสถานะเครื่องในหน้าเดียว</p>
+        </div>
+      </section>
+
+      <section className="analytics-filter-card" aria-label="ตัวกรองข้อมูล Dashboard">
+        <div className="analytics-filter-main">
+          <div className="analytics-filter-field">
+            <label htmlFor="dashboard-dorm-filter">หอพัก</label>
+            <div className="analytics-select-wrap">
+              <i className="fa-solid fa-building"></i>
+              <select
+                id="dashboard-dorm-filter"
+                value={selectedDormFilter}
+                onChange={event => setSelectedDormFilter(event.target.value)}
+              >
+                <option value="">ทุกหอพัก</option>
+                {dormitoryOptions.map(([id, name]) => (
+                  <option key={id} value={id}>{name}</option>
+                ))}
+              </select>
             </div>
           </div>
-          <p className="stat-value">฿ {todayTotalRevenue.toLocaleString()}</p>
-          <div className="stat-footer">
-            <span style={{color: '#10b981'}}><i className="fa-solid fa-arrow-up"></i> รายได้ประจำวัน</span>
-          </div>
-        </div>
 
-        <div className="stat-card">
-          <div className="stat-header">
-            <span className="stat-title">จำนวนเครื่องที่ว่างทั้งหมด</span>
-            <div className="stat-icon icon-status">
+          <div className="analytics-filter-field">
+            <label htmlFor="dashboard-washer-filter">เครื่องซักผ้า</label>
+            <div className="analytics-select-wrap">
               <i className="fa-solid fa-soap"></i>
+              <select
+                id="dashboard-washer-filter"
+                value={selectedWasherFilter}
+                onChange={event => setSelectedWasherFilter(event.target.value)}
+              >
+                <option value="">ทุกเครื่อง</option>
+                {washerFilterOptions.map(washer => (
+                  <option key={washer.id} value={washer.id}>{washer.Washer_name}</option>
+                ))}
+              </select>
             </div>
           </div>
-          <p className="stat-value">{washerStatus.available} / {washerStatus.total}</p>
-          <div className="stat-footer">
-            <span>เครื่องที่พร้อมใช้งานขณะนี้</span>
+
+          <div className="analytics-period-field">
+            <span className="analytics-filter-label">ช่วงเวลา</span>
+            <div className="analytics-period-tabs">
+              {([
+                ['today', 'วันนี้'],
+                ['7days', '7 วัน'],
+                ['month', 'เดือนนี้'],
+                ['year', 'ปีนี้'],
+                ['custom', 'กำหนดเอง'],
+              ] as [AnalyticsPeriod, string][]).map(([value, label]) => (
+                <button
+                  type="button"
+                  key={value}
+                  className={analyticsPeriod === value ? 'active' : ''}
+                  onClick={() => setAnalyticsPeriod(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
+
+          <button type="button" className="analytics-clear-btn" onClick={clearAnalyticsFilters}>
+            <i className="fa-solid fa-rotate-left"></i>
+            ล้างตัวกรอง
+          </button>
         </div>
 
-        <div className="stat-card">
-          <div className="stat-header">
-            <span className="stat-title">การแจ้งปัญหา</span>
-            <div className="stat-icon icon-reports">
-              <i className="fa-solid fa-circle-exclamation"></i>
-            </div>
+        {analyticsPeriod === 'custom' && (
+          <div className="analytics-custom-range">
+            <label>
+              <span>ตั้งแต่วันที่</span>
+              <input type="date" value={analyticsStartDate} onChange={event => setAnalyticsStartDate(event.target.value)} />
+            </label>
+            <span className="analytics-date-separator">ถึง</span>
+            <label>
+              <span>ถึงวันที่</span>
+              <input type="date" value={analyticsEndDate} onChange={event => setAnalyticsEndDate(event.target.value)} />
+            </label>
           </div>
-          <p className="stat-value">{pendingReports}</p>
+        )}
+
+        <div className="analytics-filter-summary">
+          <i className="fa-solid fa-filter"></i>
+          กำลังแสดงข้อมูล: <strong>{analyticsScopeLabel}</strong>
+        </div>
+      </section>
+
+      {/* Stats Cards Row */}
+      <div className="stats-grid analytics-stats-grid">
+        <div className="stat-card analytics-stat-card">
+          <div className="stat-header">
+            <span className="stat-title">จำนวนครั้งที่ใช้งาน</span>
+            <div className="stat-icon icon-usage"><i className="fa-solid fa-arrow-rotate-right"></i></div>
+          </div>
+          <p className="stat-value">{analyticsTotals.usage.toLocaleString()}</p>
+          <div className="stat-footer"><span>ครั้งในช่วงเวลาที่เลือก</span></div>
+        </div>
+
+        <div className="stat-card analytics-stat-card">
+          <div className="stat-header">
+            <span className="stat-title">รายได้รวม</span>
+            <div className="stat-icon icon-revenue"><i className="fa-solid fa-baht-sign"></i></div>
+          </div>
+          <p className="stat-value">฿{analyticsTotals.revenue.toLocaleString()}</p>
+          <div className="stat-footer"><span>รายได้ตามขอบเขตที่เลือก</span></div>
+        </div>
+
+        <div className="stat-card analytics-stat-card">
+          <div className="stat-header">
+            <span className="stat-title">การใช้ไฟฟ้า</span>
+            <div className="stat-icon icon-energy"><i className="fa-solid fa-bolt"></i></div>
+          </div>
+          <p className="stat-value">{analyticsTotals.energy.toLocaleString()} <small>kWh</small></p>
+          <div className="stat-footer"><span>หน่วยไฟฟ้ารวมโดยประมาณ</span></div>
+        </div>
+
+        <div className="stat-card analytics-stat-card">
+          <div className="stat-header">
+            <span className="stat-title">Report ที่รอแก้ไข</span>
+            <div className="stat-icon icon-reports"><i className="fa-solid fa-circle-exclamation"></i></div>
+          </div>
+          <p className="stat-value">{scopedPendingReports}</p>
           <div className="stat-footer">
-            <span style={{color: pendingReports > 0 ? '#ef4444' : '#64748b'}}>
-              {pendingReports > 0 ? 'ต้องได้รับการแก้ไขด่วน' : 'ไม่มีปัญหาที่ค้างอยู่'}
+            <span className={scopedPendingReports > 0 ? 'analytics-danger-text' : ''}>
+              {scopedPendingReports > 0 ? 'มีรายการที่ต้องดำเนินการ' : 'ไม่มีปัญหาที่ค้างอยู่'}
             </span>
           </div>
         </div>
       </div>
 
-      <div className="content-grid">
-        {/* Chart Section */}
-        <div className="chart-card-new">
-          <div className="chart-header" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '16px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
-              <h2 style={{fontSize: '18px', fontWeight: '700', color: '#1e293b', margin: 0}}>สถิติรายได้</h2>
-              <div className="chart-tabs">
-                <button className={`tab-btn ${timeMode === 'daily' ? 'active' : ''}`} onClick={() => setTimeMode('daily')}>รายวัน</button>
-                <button className={`tab-btn ${timeMode === 'monthly' ? 'active' : ''}`} onClick={() => setTimeMode('monthly')}>เดือน</button>
-                <button className={`tab-btn ${timeMode === 'yearly' ? 'active' : ''}`} onClick={() => setTimeMode('yearly')}>ปี</button>
-                <button className={`tab-btn ${timeMode === 'custom' ? 'active' : ''}`} onClick={() => setTimeMode('custom')}>ระบุช่วงเวลา</button>
-              </div>
+      <section className="analytics-primary-grid">
+        <article className="analytics-chart-card">
+          <div className="analytics-card-header">
+            <div>
+              <span className="analytics-card-kicker">REVENUE TREND</span>
+              <h2>แนวโน้มรายได้</h2>
+              <p>{analyticsScopeLabel}</p>
             </div>
-            
-            {timeMode === 'custom' && (
-              <div className="date-picker-group" style={{ display: 'flex', gap: '8px', alignItems: 'center', width: '100%', backgroundColor: '#f8fafc', padding: '12px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <label style={{ fontSize: '13px', fontWeight: '700', color: '#1e293b' }}>เริ่ม:</label>
-                  <input 
-                    type="date" 
-                    value={startDate} 
-                    onChange={(e) => setStartDate(e.target.value)}
-                    style={{ border: '1px solid #94a3b8', borderRadius: '6px', padding: '4px 8px', fontSize: '13px', color: '#0f172a', fontWeight: '600' }}
-                  />
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <label style={{ fontSize: '13px', fontWeight: '700', color: '#1e293b' }}>ถึง:</label>
-                  <input 
-                    type="date" 
-                    value={endDate} 
-                    onChange={(e) => setEndDate(e.target.value)}
-                    style={{ border: '1px solid #94a3b8', borderRadius: '6px', padding: '4px 8px', fontSize: '13px', color: '#0f172a', fontWeight: '600' }}
-                  />
-                </div>
-              </div>
-            )}
+            <span className="analytics-unit-chip revenue">บาท</span>
           </div>
-          
-          <div className="chart-container-inner" style={{ minHeight: '350px' }}>
+          <div className="analytics-chart-area">
             <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={currentChartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="colorRev" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.8} />
-                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.1} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis 
-                  dataKey="name" 
-                  axisLine={false} 
-                  tickLine={false} 
-                  tick={{ fill: '#334155', fontSize: 12, fontWeight: '600' }} 
-                  dy={10}
+              <LineChart data={analyticsTrendData} margin={{ top: 12, right: 16, left: 2, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#e2e8f0" />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} dy={8} />
+                <YAxis axisLine={false} tickLine={false} width={48} tick={{ fill: '#64748b', fontSize: 12 }} tickFormatter={value => value >= 1000 ? `${(value / 1000).toFixed(1)}k` : value} />
+                <Tooltip
+                  contentStyle={{ borderRadius: '12px', border: '1px solid #dbeafe', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
+                  formatter={value => [`฿${Number(value || 0).toLocaleString()}`, 'รายได้']}
                 />
-                <YAxis 
-                  axisLine={false} 
-                  tickLine={false} 
-                  tick={{ fill: '#334155', fontSize: 12, fontWeight: '600' }}
-                  width={50}
-                  tickFormatter={(value) => value >= 1000 ? `${(value / 1000).toFixed(1)}k` : value}
+                <Line type="monotone" dataKey="revenue" stroke="#2563eb" strokeWidth={3} dot={{ r: 4, fill: '#ffffff', strokeWidth: 2 }} activeDot={{ r: 6 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </article>
+
+        <article className="analytics-chart-card">
+          <div className="analytics-card-header">
+            <div>
+              <span className="analytics-card-kicker usage">USAGE TREND</span>
+              <h2>แนวโน้มจำนวนครั้งที่ใช้งาน</h2>
+              <p>{analyticsScopeLabel}</p>
+            </div>
+            <span className="analytics-unit-chip usage">ครั้ง</span>
+          </div>
+          <div className="analytics-chart-area">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={analyticsTrendData} margin={{ top: 12, right: 16, left: 2, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#e2e8f0" />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} dy={8} />
+                <YAxis allowDecimals={false} axisLine={false} tickLine={false} width={42} tick={{ fill: '#64748b', fontSize: 12 }} />
+                <Tooltip
+                  contentStyle={{ borderRadius: '12px', border: '1px solid #d1fae5', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
+                  formatter={value => [`${Number(value || 0).toLocaleString()} ครั้ง`, 'จำนวนการใช้งาน']}
                 />
-                <Tooltip 
-                  cursor={{ fill: '#f1f5f9' }}
-                  contentStyle={{ 
-                    borderRadius: '12px', 
-                    border: '1px solid #e2e8f0', 
-                    boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)',
-                    backgroundColor: 'rgba(255, 255, 255, 0.98)',
-                    padding: '12px'
-                  }}
-                  itemStyle={{ color: '#0f172a', fontWeight: 'bold' }}
-                  labelStyle={{ color: '#1e293b', marginBottom: '4px', fontWeight: 'bold' }}
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  formatter={(value: any) => [`฿ ${Number(value || 0).toLocaleString()}`, 'รายได้']}
+                <Line type="monotone" dataKey="usage" stroke="#10b981" strokeWidth={3} dot={{ r: 4, fill: '#ffffff', strokeWidth: 2 }} activeDot={{ r: 6 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </article>
+      </section>
+
+      <div className="content-grid">
+        <article className="analytics-comparison-card analytics-comparison-inline">
+          <div className="analytics-card-header">
+            <div>
+              <span className="analytics-card-kicker comparison">MACHINE COMPARISON</span>
+              <h2>รายได้แยกตามเครื่องซักผ้า</h2>
+              <p>เปรียบเทียบเครื่องที่สร้างรายได้ภายใต้ตัวกรองปัจจุบัน</p>
+            </div>
+            <span className="analytics-unit-chip revenue">บาท</span>
+          </div>
+          <div className="analytics-comparison-chart">
+            <ResponsiveContainer width="100%" height={360} minWidth={0}>
+              <BarChart data={washerRevenueData} margin={{ top: 12, right: 16, left: 2, bottom: 12 }}>
+                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#e2e8f0" />
+                <XAxis
+                  dataKey="name"
+                  axisLine={false}
+                  tickLine={false}
+                  interval={0}
+                  tick={{ fill: '#334155', fontSize: 11, fontWeight: 600 }}
+                  dy={8}
                 />
-                <Bar 
-                  dataKey="revenue" 
-                  fill="url(#colorRev)" 
-                  radius={[6, 6, 0, 0]} 
-                  barSize={32}
+                <YAxis
+                  axisLine={false}
+                  tickLine={false}
+                  width={48}
+                  tick={{ fill: '#64748b', fontSize: 12 }}
+                  tickFormatter={value => value >= 1000 ? `${(value / 1000).toFixed(1)}k` : value}
                 />
+                <Tooltip
+                  cursor={{ fill: '#eff6ff' }}
+                  contentStyle={{ borderRadius: '12px', border: '1px solid #dbeafe', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
+                  formatter={value => [`฿${Number(value || 0).toLocaleString()}`, 'รายได้']}
+                />
+                <Bar dataKey="revenue" fill="#3b82f6" radius={[8, 8, 0, 0]} maxBarSize={52} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </article>
 
         {/* Washer Status Grid Section */}
         <div className="washers-card">
           <div className="washers-header">
-            <h2>สถานะเครื่องซักผ้ารวม</h2>
+            <div>
+              <span className="analytics-card-kicker status">MACHINE STATUS</span>
+              <h2>สถานะเครื่องซักผ้ารวม</h2>
+            </div>
+            <span className="washer-availability-chip">
+              <i className="fa-solid fa-circle-check"></i>
+              ว่าง {visibleWasherStatus.available}/{visibleWasherStatus.total}
+            </span>
           </div>
           <div className="washers-grid">
-            {washers.map((washer, index) => {
+            {visibleWashers.map((washer, index) => {
               const isReportedBroken = brokenWasherIds.has(washer.id);
               const statusKey = isReportedBroken ? 'maintenance' : parseWasherStatus(washer.Washer_status);
 
@@ -493,6 +601,12 @@ export default function DashboardPage() {
                   style={{ cursor: 'pointer' }}
                 >
                   <div className={`status-bar status-bar-${statusKey}`}></div>
+                  {isReportedBroken && (
+                    <span className="washer-report-badge" title="มี report ที่รอแก้ไข">
+                      <i className="fa-solid fa-triangle-exclamation"></i>
+                      1
+                    </span>
+                  )}
                   <div className="washer-icon-wrapper">
                     <svg 
                       width="32" 
@@ -517,14 +631,68 @@ export default function DashboardPage() {
                 </div>
               );
             })}
-            {washers.length === 0 && (
+            {visibleWashers.length === 0 && (
               <div style={{gridColumn: '1/-1', textAlign: 'center', padding: '40px', color: '#64748b'}}>
-                ไม่มีข้อมูลเครื่องซักผ้า
+                ไม่พบเครื่องซักผ้าตามตัวกรอง
               </div>
             )}
           </div>
         </div>
       </div>
+
+      <section className="analytics-secondary-grid">
+        <article className="analytics-chart-card">
+          <div className="analytics-card-header">
+            <div>
+              <span className="analytics-card-kicker usage">POPULAR TIME</span>
+              <h2>ช่วงเวลาที่มีการใช้บริการ</h2>
+              <p>จำนวนครั้งแบ่งตามช่วงเวลาในหนึ่งวัน</p>
+            </div>
+            <span className="analytics-unit-chip usage">ครั้ง</span>
+          </div>
+          <div className="analytics-chart-area">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={scopedTimeSlotData} margin={{ top: 12, right: 16, left: 2, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#e2e8f0" />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 11 }} dy={8} />
+                <YAxis allowDecimals={false} axisLine={false} tickLine={false} width={42} tick={{ fill: '#64748b', fontSize: 12 }} />
+                <Tooltip
+                  cursor={{ fill: '#ecfdf5' }}
+                  contentStyle={{ borderRadius: '12px', border: '1px solid #d1fae5', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
+                  formatter={value => [`${Number(value || 0).toLocaleString()} ครั้ง`, 'จำนวนการใช้งาน']}
+                />
+                <Bar dataKey="usage" fill="#10b981" radius={[8, 8, 0, 0]} maxBarSize={48} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </article>
+
+        <article className="analytics-chart-card">
+          <div className="analytics-card-header">
+            <div>
+              <span className="analytics-card-kicker energy">ENERGY USAGE</span>
+              <h2>การใช้ไฟฟ้า</h2>
+              <p>หน่วยไฟฟ้าตามช่วงเวลาที่เลือก</p>
+            </div>
+            <span className="analytics-unit-chip energy">kWh</span>
+          </div>
+          <div className="analytics-chart-area">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={analyticsTrendData} margin={{ top: 12, right: 16, left: 2, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#e2e8f0" />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} dy={8} />
+                <YAxis axisLine={false} tickLine={false} width={42} tick={{ fill: '#64748b', fontSize: 12 }} />
+                <Tooltip
+                  cursor={{ fill: '#fff7ed' }}
+                  contentStyle={{ borderRadius: '12px', border: '1px solid #fed7aa', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
+                  formatter={value => [`${Number(value || 0).toLocaleString()} kWh`, 'การใช้ไฟฟ้า']}
+                />
+                <Bar dataKey="energy" fill="#f59e0b" radius={[8, 8, 0, 0]} maxBarSize={48} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </article>
+      </section>
 
       {/* Washer Detail Modal */}
       {selectedWasher && (() => {
@@ -572,6 +740,28 @@ export default function DashboardPage() {
                     </span>
                   </div>
                 </div>
+                <div className="washer-modal-analytics">
+                  <div className="washer-modal-metric">
+                    <span>จำนวนครั้งใช้งาน</span>
+                    <strong>28 <small>ครั้ง</small></strong>
+                  </div>
+                  <div className="washer-modal-metric">
+                    <span>รายได้รวม</span>
+                    <strong>฿{((currentWasher.Washer_price ?? 30) * 28).toLocaleString()}</strong>
+                  </div>
+                  <div className="washer-modal-metric">
+                    <span>การใช้ไฟฟ้า</span>
+                    <strong>19.6 <small>kWh</small></strong>
+                  </div>
+                  <div className={`washer-modal-metric ${isReportedBroken ? 'has-report' : ''}`}>
+                    <span>Report ค้างอยู่ / ทั้งหมด</span>
+                    <strong>{isReportedBroken ? '1' : '0'} / {isReportedBroken ? '3' : '2'}</strong>
+                  </div>
+                </div>
+                <p className="washer-modal-mock-note">
+                  <i className="fa-solid fa-flask"></i>
+                  สถิติส่วนนี้เป็นข้อมูลจำลองสำหรับตรวจสอบหน้าตา
+                </p>
               </div>
 
               <div className="washer-modal-footer">
