@@ -1,18 +1,29 @@
 'use client';
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { loginUser, logoutUser } from "@/services/auth";
 import { db } from "@/lib/firebase";
 import { collection, query, where, getDocs } from "firebase/firestore";
+import { useAuth } from "@/services/AuthContext";
 import "@/components/styles/login.css";
 
 export default function AdminLoginPage() {
   const router = useRouter();
+  const { user, adminData, loading: authLoading } = useAuth();
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // ถ้าล็อกอินอยู่แล้วในฐานะ Admin ให้เด้งไป Admin Dashboard ทันที
+  useEffect(() => {
+    if (authLoading) return;
+    if (user && adminData) {
+      router.replace('/admin/dashboard');
+    }
+  }, [user, adminData, authLoading, router]);
 
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,9 +42,10 @@ export default function AdminLoginPage() {
         // ถ้าไม่ใช่ Admin ให้ Logout ทันที
         await logoutUser();
         setError('บัญชีนี้ไม่มีสิทธิ์เข้าถึงระบบผู้ดูแลระบบ');
+        setLoading(false);
       } else {
-        // เป็น Admin ให้ไปที่ Dashboard ของ Admin
-        router.push('/admin/dashboard');
+        // เข้าสู่ระบบสำเร็จ: นำทางไปยัง Admin Dashboard ทันที
+        router.replace('/admin/dashboard');
       }
     } catch (err: unknown) {
       console.error("Admin Login Error:", err);
@@ -43,10 +55,21 @@ export default function AdminLoginPage() {
       } else {
         setError('เกิดข้อผิดพลาดในการเข้าสู่ระบบ');
       }
-    } finally {
       setLoading(false);
     }
   };
+
+  // แสดงหน้าโหลดหากตรวจพบว่ามี Admin Session อยู่แล้ว
+  if (authLoading || (user && adminData)) {
+    return (
+      <div className="login-wrapper" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+        <div style={{ textAlign: 'center', color: '#64748b' }}>
+          <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: '32px', color: '#8b5cf6', marginBottom: '16px' }}></i>
+          <p style={{ fontSize: '15px', fontWeight: '500' }}>กำลังโหลด...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="login-wrapper">
@@ -54,7 +77,7 @@ export default function AdminLoginPage() {
         <div style={{ textAlign: 'center', marginBottom: '24px' }}>
           
         </div>
-        <h1 className="login-head">Admin Login</h1>
+        <h1 className="login-head">เข้าสู่ระบบ</h1>
 
         {error && (
           <div className="error">{error}</div>
@@ -78,14 +101,14 @@ export default function AdminLoginPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-
+        
           <button 
             type="submit" 
             disabled={loading} 
             className="login-button" 
             style={{ backgroundColor: '#8b5cf6', marginTop: '16px' }}
           >
-            {loading ? 'กำลังตรวจสอบสิทธิ์...' : 'เข้าสู่ระบบ Admin'}
+            {loading ? 'กำลังโหลด...' : 'เข้าสู่ระบบ Admin'}
           </button>
         </form>
         

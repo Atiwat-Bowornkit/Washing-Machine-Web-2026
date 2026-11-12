@@ -10,8 +10,30 @@ export function middleware(request: NextRequest) {
   const isPublicPage = publicPaths.includes(pathname);
   const isAdminPath = pathname.startsWith('/admin');
 
+  // ส่งต่อเส้นทาง /register ไปยังหน้าลงทะเบียนสำหรับ Admin
+  if (pathname === '/register') {
+    if (userRole === 'admin') {
+      return NextResponse.redirect(new URL('/admin/register', request.url));
+    }
+    return NextResponse.redirect(new URL('/admin/login', request.url));
+  }
+
+  // ส่งต่อหน้าแรกสุด (/) ไปยังแดชบอร์ดทันทีหากล็อกอินอยู่แล้ว ป้องกันการกระพริบผ่านหน้า login
+  if (pathname === '/') {
+    if (isLoggedIn) {
+      if (userRole === 'admin') {
+        return NextResponse.redirect(new URL('/admin/dashboard', request.url));
+      }
+      return NextResponse.redirect(new URL('/dashboard', request.url));
+    }
+    return NextResponse.redirect(new URL('/login', request.url));
+  }
+
   // 1. ถ้าไม่ได้ล็อกอิน และพยายามเข้าหน้าที่ไม่ใช่หน้าสาธารณะ
   if (!isLoggedIn && !isPublicPage) {
+    if (isAdminPath) {
+      return NextResponse.redirect(new URL('/admin/login', request.url));
+    }
     return NextResponse.redirect(new URL('/login', request.url));
   }
 

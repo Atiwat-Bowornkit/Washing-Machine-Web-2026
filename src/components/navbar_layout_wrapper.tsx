@@ -6,14 +6,21 @@ import { useAuth } from '@/services/AuthContext';
 
 export default function NavbarLayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { loading } = useAuth();
+  const { loading, user, isLoggingOut } = useAuth();
   
-  if (loading) {
-    return <div className="loading-screen" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>กำลังโหลด...</div>;
+  // แสดงหน้าจอโหลดเดียวกับตอนเข้าสู่ระบบ ทั้งช่วงโหลดเริ่มต้นและช่วงออกจากระบบ
+  if (loading || isLoggingOut) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', height: '100vh', backgroundColor: '#f8fafc' }}>
+        <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: '32px', color: '#3b82f6', marginBottom: '12px' }}></i>
+        <span style={{ fontSize: '14px', color: '#64748b', fontWeight: '500' }}>กำลังโหลด...</span>
+      </div>
+    );
   }
 
-  // ถ้าอยู่ที่หน้า Login ไม่ต้องแสดง NavbarLayout (Sidebar)
-  if (pathname === '/login') {
+  // ไม่แสดง NavbarLayout (Sidebar) ในหน้าเข้าสู่ระบบ / สมัครสมาชิก หรือเมื่อยังไม่มี User session
+  const isAuthPage = ['/login', '/admin/login', '/forget-password', '/register'].includes(pathname);
+  if (isAuthPage || !user) {
     return <>{children}</>;
   }
 

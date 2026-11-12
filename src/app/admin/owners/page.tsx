@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import '@/components/styles/report.css';
 import { collection, onSnapshot, doc, setDoc, query, updateDoc, deleteDoc } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
@@ -8,6 +9,7 @@ import { adminCreateAccount } from '@/services/auth';
 import { OwnerData } from '@/types/database';
 
 export default function ManageOwnersPage() {
+  const router = useRouter();
   const [owners, setOwners] = useState<OwnerData[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -80,7 +82,11 @@ export default function ManageOwnersPage() {
       setFormData({ name: '', email: '', phone: '', address: '', password: '' });
     } catch (err: unknown) {
       console.error("Error saving owner:", err);
-      alert('เกิดข้อผิดพลาด: ' + (err instanceof Error ? err.message : 'ไม่สามารถดำเนินการได้'));
+      if (err && typeof err === 'object' && 'code' in err && (err as { code: string }).code === 'auth/email-already-in-use') {
+        alert('เกิดข้อผิดพลาด: อีเมลนี้ถูกใช้งานไปแล้วในระบบ กรุณาใช้อีเมลอื่น หรือตรวจสอบในระบบว่าอีเมลนี้เคยลงทะเบียนไว้แล้ว');
+      } else {
+        alert('เกิดข้อผิดพลาด: ' + (err instanceof Error ? err.message : 'ไม่สามารถดำเนินการได้'));
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -103,7 +109,7 @@ export default function ManageOwnersPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
         <h1 className="report-title" style={{ margin: 0 }}>จัดการเจ้าของหอพัก (Owners)</h1>
         <button 
-          onClick={() => { setEditingOwner(null); setIsModalOpen(true); }}
+          onClick={() => router.push('/admin/register')}
           style={{ 
             backgroundColor: '#3b82f6', color: 'white', border: 'none', 
             padding: '10px 20px', borderRadius: '12px', fontWeight: '700', cursor: 'pointer',

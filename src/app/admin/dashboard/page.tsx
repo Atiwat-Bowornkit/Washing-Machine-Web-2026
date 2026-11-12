@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import '@/components/styles/dashboard.css';
 import '@/components/styles/report.css'; 
 import { collection, getDocs, query, where, doc, updateDoc, deleteDoc, onSnapshot, addDoc, setDoc, GeoPoint, documentId } from 'firebase/firestore';
@@ -14,6 +15,7 @@ import { fetchOwnerDormitoryIds, extractCoordinates, fetchWasherTypesMap } from 
 type ViewLevel = 'owners' | 'dorms' | 'washers';
 
 export default function AdminDashboardPage() {
+  const router = useRouter();
   const { adminData } = useAuth();
   const [stats, setStats] = useState({ totalOwners: 0, totalDorms: 0, totalWashers: 0 });
   const [loading, setLoading] = useState(true);
@@ -316,11 +318,13 @@ export default function AdminDashboardPage() {
 
   // CRUD Functions
   const openAddModal = () => {
+    if (viewLevel === 'owners') {
+      router.push('/admin/register');
+      return;
+    }
     setModalMode('add');
     setEditType(viewLevel);
-    if (viewLevel === 'owners') {
-      setFormData({ name: '', email: '', password: '', tel: '', address: '' });
-    } else if (viewLevel === 'dorms') {
+    if (viewLevel === 'dorms') {
       setFormData({ name: '', address: '', image: '', lat: '', lng: '' });
     } else if (viewLevel === 'washers') {
       setFormData({ name: '', type: 'ฝาหน้า', price: '30', status: '0' });
@@ -433,7 +437,11 @@ export default function AdminDashboardPage() {
       setIsModalOpen(false);
     } catch (err: unknown) {
       console.error("Error saving:", err);
-      alert('เกิดข้อผิดพลาด: ' + (err instanceof Error ? err.message : 'ไม่สามารถดำเนินการได้'));
+      if (err && typeof err === 'object' && 'code' in err && (err as { code: string }).code === 'auth/email-already-in-use') {
+        alert('เกิดข้อผิดพลาด: อีเมลนี้ถูกใช้งานไปแล้วในระบบ กรุณาใช้อีเมลอื่น หรือตรวจสอบในระบบว่าอีเมลนี้เคยลงทะเบียนไว้แล้ว');
+      } else {
+        alert('เกิดข้อผิดพลาด: ' + (err instanceof Error ? err.message : 'ไม่สามารถดำเนินการได้'));
+      }
     } finally {
       setIsSubmitting(false);
     }
