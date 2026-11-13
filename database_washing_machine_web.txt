@@ -1,0 +1,183 @@
+Collection: ADMIN
+{
+  "Admin_ID": "string",
+  "Admin_name": "string",
+  "Admin_tel": "string",
+  "Admin_email": "string",
+  "Admin_address": "string",
+  "created_at": "timestamp",
+  "updated_at": "timestamp"
+}
+
+Collection: OWNER
+{
+  "Owner_ID": "string",
+  "Owner_name": "string",
+  "Owner_email": "string",
+  "Owner_tel": "string",
+  "Owner_address": "string",
+  "FCM_token": "string",             
+  "created_at": "timestamp",
+  "updated_at": "timestamp"
+
+  Subcollection: NOTIFICATION        
+  {                                  
+    "Notification_ID": "string",
+    "title": "string",
+    "subtitle": "string",
+    "type": "string",                
+    "Washer_ID": "string",
+    "Dormitory_ID": "string",
+    "is_unread": "boolean",
+    "created_at": "timestamp"
+  }
+}
+
+Collection: DORMITORY
+{
+  "Dormitory_ID": "string",
+  "Dormitory_name": "string",
+  "Dormitory_address": "string",
+  "Dormitory_location": {           
+    "lat": "number",
+    "lng": "number"
+  },
+  "Dormitory_image_url": "string",
+  "created_at": "timestamp",
+  "updated_at": "timestamp"
+}
+
+Collection: OWNER_SHIP
+{
+  "Ownership_ID": "string",
+  "Owner_ID": "string",
+  "Dormitory_ID": "string",
+  "share_percentage": "number",
+  "role": "string",
+  "created_at": "timestamp",
+  "updated_at": "timestamp"
+}
+
+Collection: WASHER_TYPE
+{
+  "Washer_Type_ID": "string",
+  "Type_name": "string",
+  "Capacity_kg": "number",          
+  "Default_price": "number",
+  "created_at": "timestamp",
+  "updated_at": "timestamp"
+}
+
+Collection: WASHER_BRAND
+{
+  "Washer_Brand_ID": "string",
+  "Brand_name": "string",           
+  "Warranty_months": "number",
+  "Service_contact": "string",
+  "created_at": "timestamp",
+  "updated_at": "timestamp"
+}
+
+Collection: WASHER
+{
+  "Washer_ID": "string",
+  "Washer_name": "string",          
+  "Washer_number": "string",
+  "Washer_price": "number",
+  "Washer_duration": "number",      
+  "Washer_status": "string",        
+  "Washer_command": "string",       
+  "Washer_location": "string",      
+  "Dormitory_ID": "string",
+  "Washer_Type_ID": "string",       
+  "Washer_Brand_ID": "string",      
+  "Washer_finish_time": "timestamp",   
+  "Current_User_ID": "string",         
+  "Current_Usage_ID": "string",        
+  "Washer_last_seen": "timestamp",     
+  "Queue_count": "number",             
+  "Clothes_detected": "boolean",       
+  "created_at": "timestamp",
+  "updated_at": "timestamp"
+
+
+  Subcollection: QUEUE                 
+  {
+    "Queue_ID": "string",
+    "Queue_User_ID": "string",         
+    "Queue_position": "number",        
+    "Queue_status": "string",          
+    "Queue_created_at": "timestamp",   
+    "Queue_turn_started_at": "timestamp",  
+    "Queue_expires_at": "timestamp"    
+  }
+}
+
+Collection: USER
+{
+  "User_ID": "string",
+  "User_name": "string",
+  "User_email": "string",
+  "User_phone": "string",
+  "User_balance": "number",
+  "User_image_url": "string",
+  "FCM_token": "string",                                                
+  "created_at": "timestamp",
+  "updated_at": "timestamp"
+
+  Subcollection: NOTIFICATION
+  {
+    "Notification_ID": "string",
+    "title": "string",
+    "subtitle": "string",
+    "detail": "string",
+    "type": "string",                
+    "Washer_ID": "string",           
+    "Dormitory_ID": "string",        
+    "is_unread": "boolean",
+    "created_at": "timestamp",
+    "updated_at": "timestamp"
+  }
+}
+
+Collection: TOPUP_HISTORY
+{
+  "Topup_ID": "string",
+  "User_ID": "string",
+  "Topup_amount": "number",
+  "Topup_status": "string",
+  "Topup_method": "string",
+  "Reference_ID": "string",          
+  "created_at": "timestamp",
+  "updated_at": "timestamp"
+}
+
+Collection: USAGE_HISTORY
+{
+  "UsageHistory_ID": "string",
+  "User_ID": "string",
+  "Washer_ID": "string",
+  "UsageHistory_price": "number",
+  "UsageHistory_duration": "number", 
+  "total_water_L": "number",         
+  "avg_current_A": "number",         
+  "peak_current_A": "number",        
+  "energy_Wh": "number",             
+  "weight_before_kg": "number",      
+  "weight_after_kg": "number",       
+  "created_at": "timestamp",
+  "updated_at": "timestamp"
+}
+
+Collection: REPORT
+{
+  "Report_ID": "string",
+  "User_ID": "string",
+  "Washer_ID": "string",
+  "Dormitory_ID": "string",
+  "Report_name": "string",
+  "Report_detail": "string",
+  "Report_status": "string",
+  "created_at": "timestamp",
+  "updated_at": "timestamp"
+}

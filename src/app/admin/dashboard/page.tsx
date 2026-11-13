@@ -5,11 +5,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import '@/components/styles/dashboard.css';
 import '@/components/styles/report.css'; 
-import { collection, getDocs, query, where, doc, updateDoc, deleteDoc, onSnapshot, addDoc, setDoc, GeoPoint, documentId } from 'firebase/firestore';
+import { collection, getDocs, query, where, doc, updateDoc, deleteDoc, onSnapshot, addDoc, setDoc, GeoPoint, documentId, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
 import { adminCreateAccount } from '@/services/auth';
-import { OwnerData, DormitoryData, WasherData, parseWasherStatus, formatWasherStatusLabel } from '@/types/database';
+import { OwnerData, DormitoryData, WasherData, WasherTypeData, parseWasherStatus, formatWasherStatusLabel } from '@/types/database';
 import { fetchOwnerDormitoryIds, extractCoordinates, fetchWasherTypesMap } from '@/lib/dormitoryUtils';
 
 type ViewLevel = 'owners' | 'dorms' | 'washers';
@@ -29,6 +29,7 @@ export default function AdminDashboardPage() {
   const [owners, setOwners] = useState<OwnerData[]>([]);
   const [dorms, setDorms] = useState<DormitoryData[]>([]);
   const [washers, setWashers] = useState<WasherData[]>([]);
+  const [washerTypes, setWasherTypes] = useState<Map<string, WasherTypeData>>(new Map());
   const [dataLoading, setDataLoading] = useState(false);
 
   const mapRef = useRef<any>(null);
@@ -41,8 +42,10 @@ export default function AdminDashboardPage() {
   const [formData, setFormData] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Stats Fetch
+  // Stats Fetch & Washer Types
   useEffect(() => {
+    fetchWasherTypesMap().then(setWasherTypes).catch(err => console.error("Error loading washer types:", err));
+
     const fetchStats = async () => {
       try {
         const ownersSnap = await getDocs(collection(db, 'OWNER'));
@@ -327,7 +330,15 @@ export default function AdminDashboardPage() {
     if (viewLevel === 'dorms') {
       setFormData({ name: '', address: '', image: '', lat: '', lng: '' });
     } else if (viewLevel === 'washers') {
-      setFormData({ name: '', type: 'ฝาหน้า', price: '30', status: '0' });
+      const typesList = Array.from(washerTypes.values());
+      const firstType = typesList[0];
+      setFormData({ 
+        name: '', 
+        type_id: firstType?.id || '',
+        type: firstType?.Type_name || 'ฝาหน้า', 
+        price: firstType?.Default_price?.toString() || '30', 
+        status: '0' 
+      });
     }
     setIsModalOpen(true);
   };
@@ -351,10 +362,13 @@ export default function AdminDashboardPage() {
       });
     } else if (type === 'washers') {
       const washer = item as WasherData;
+      const typeId = washer.Washer_Type_ID || washer.Washer_type_ID || '';
+      const typeInfo = washerTypes.get(typeId);
       setFormData({ 
         name: washer.Washer_name, 
-        type: washer.Washer_type || 'ฝาหน้า', 
-        price: washer.Washer_price?.toString() || '30', 
+        type_id: typeId,
+        type: typeInfo?.Type_name || washer.Washer_type || 'ฝาหน้า', 
+        price: washer.Washer_price?.toString() || typeInfo?.Default_price?.toString() || '30', 
         status: washer.Washer_status?.toString() || '0' 
       });
     }
@@ -370,7 +384,8 @@ export default function AdminDashboardPage() {
           await updateDoc(doc(db, "OWNER", editItem.id), {
             Owner_name: formData.name, 
             Owner_tel: formData.tel, 
-            Owner_address: formData.address
+            Owner_address: formData.address,
+            updated_at: serverTimestamp()
           });
         } else if (editType === 'dorms' && editItem) {
           const hasCoords = !!(formData.lat && formData.lng);
@@ -382,14 +397,18 @@ export default function AdminDashboardPage() {
             Dormitory_image_url: formData.image.trim() || null,
             Dormitory_location: locationGeoPoint,
             Dormitory_lat: formData.lat ? Number(formData.lat) : null,
-            Dormitory_lng: formData.lng ? Number(formData.lng) : null
+            Dormitory_lng: formData.lng ? Number(formData.lng) : null,
+            updated_at: serverTimestamp()
           });
         } else if (editType === 'washers' && editItem) {
           await updateDoc(doc(db, "WASHER", editItem.id), {
             Washer_name: formData.name, 
+            Washer_Type_ID: formData.type_id || null,
+            Washer_type_ID: formData.type_id || null,
             Washer_type: formData.type, 
             Washer_price: Number(formData.price), 
-            Washer_status: formData.status || '0'
+            Washer_status: formData.status || '0',
+            updated_at: serverTimestamp()
           });
         }
         alert('บันทึกการแก้ไขสำเร็จ');
@@ -401,7 +420,9 @@ export default function AdminDashboardPage() {
             Owner_name: formData.name,
             Owner_email: formData.email,
             Owner_tel: formData.tel,
-            Owner_address: formData.address
+            Owner_address: formData.address,
+            created_at: serverTimestamp(),
+            updated_at: serverTimestamp()
           });
         } else if (editType === 'dorms' && selectedOwner) {
           const hasCoords = !!(formData.lat && formData.lng);
@@ -414,22 +435,30 @@ export default function AdminDashboardPage() {
             Dormitory_image_url: formData.image.trim() || null,
             Dormitory_location: locationGeoPoint,
             Dormitory_lat: formData.lat ? Number(formData.lat) : null,
-            Dormitory_lng: formData.lng ? Number(formData.lng) : null
+            Dormitory_lng: formData.lng ? Number(formData.lng) : null,
+            created_at: serverTimestamp(),
+            updated_at: serverTimestamp()
           });
 
           // บันทึกลง OWNER_SHIP ด้วย
           await addDoc(collection(db, "OWNER_SHIP"), {
             Owner_ID: selectedOwner.id,
             Dormitory_ID: dormDocRef.id,
-            role: 'owner'
+            role: 'owner',
+            created_at: serverTimestamp(),
+            updated_at: serverTimestamp()
           });
         } else if (editType === 'washers' && selectedDorm) {
           await addDoc(collection(db, "WASHER"), {
             Washer_name: formData.name,
+            Washer_Type_ID: formData.type_id || null,
+            Washer_type_ID: formData.type_id || null,
             Washer_type: formData.type,
             Washer_price: Number(formData.price),
             Washer_status: '0',
-            Dormitory_ID: selectedDorm.id
+            Dormitory_ID: selectedDorm.id,
+            created_at: serverTimestamp(),
+            updated_at: serverTimestamp()
           });
         }
         alert('เพิ่มข้อมูลสำเร็จ');
@@ -617,11 +646,19 @@ export default function AdminDashboardPage() {
                     ))}
                     {viewLevel === 'washers' && washers.map(washer => {
                       const statusKey = parseWasherStatus(washer.Washer_status);
+                      const typeInfo = (washer.Washer_Type_ID || washer.Washer_type_ID) 
+                        ? washerTypes.get(washer.Washer_Type_ID || washer.Washer_type_ID || '') 
+                        : null;
+                      const typeDisplayName = typeInfo 
+                        ? `${typeInfo.Type_name} (${typeInfo.Capacity_kg} กก.)` 
+                        : (washer.Washer_type || 'ฝาหน้า');
+                      const displayPrice = washer.Washer_price ?? typeInfo?.Default_price ?? 30;
+
                       return (
                         <tr key={washer.id} className="report-tr">
                           <td className="report-td" style={{ fontWeight: '600' }}>{washer.Washer_name}</td>
-                          <td className="report-td">{washer.Washer_type || 'ฝาหน้า'}</td>
-                          <td className="report-td">฿{washer.Washer_price ?? 30}</td>
+                          <td className="report-td">{typeDisplayName}</td>
+                          <td className="report-td">฿{displayPrice}</td>
                           <td className="report-td">
                             <span className={`status-pill ${statusKey}`} style={{ fontSize: '11px' }}>
                               {formatWasherStatusLabel(washer.Washer_status)}
@@ -766,10 +803,32 @@ export default function AdminDashboardPage() {
                   <>
                     <div style={{ display: 'flex', gap: '12px' }}>
                       <div className="form-group" style={{ flex: 1 }}>
-                        <label className="form-label">ประเภท</label>
-                        <select className="form-input" value={formData.type || 'ฝาหน้า'} onChange={e => setFormData({...formData, type: e.target.value})}>
-                          <option value="ฝาหน้า">ฝาหน้า</option>
-                          <option value="ฝาบน">ฝาบน</option>
+                        <label className="form-label">ประเภทเครื่องซักผ้า</label>
+                        <select 
+                          className="form-input" 
+                          value={formData.type_id || ''} 
+                          onChange={e => {
+                            const selectedId = e.target.value;
+                            const typeObj = washerTypes.get(selectedId);
+                            setFormData({
+                              ...formData, 
+                              type_id: selectedId,
+                              type: typeObj?.Type_name || 'ฝาหน้า',
+                              price: typeObj ? typeObj.Default_price.toString() : (formData.price || '30')
+                            });
+                          }}
+                        >
+                          {washerTypes.size === 0 && (
+                            <>
+                              <option value="front">ฝาหน้า</option>
+                              <option value="top">ฝาบน</option>
+                            </>
+                          )}
+                          {Array.from(washerTypes.values()).map(t => (
+                            <option key={t.id} value={t.id}>
+                              {t.Type_name} ({t.Capacity_kg} กก.) - เริ่มต้น ฿{t.Default_price}
+                            </option>
+                          ))}
                         </select>
                       </div>
                       <div className="form-group" style={{ flex: 1 }}>
