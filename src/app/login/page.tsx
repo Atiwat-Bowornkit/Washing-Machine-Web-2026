@@ -1,20 +1,36 @@
 'use client';
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { loginUser, logoutUser } from "@/services/auth";
 import { db } from "@/lib/firebase";
 import { collection, query, where, getDocs } from "firebase/firestore";
+import { useAuth } from "@/services/AuthContext";
 import "@/components/styles/login.css";
 
 export default function LoginPage() {
+  const router = useRouter();
+  const { user, ownerData, adminData, loading: authLoading } = useAuth();
 
   const [ email, setEmail ] = useState('');
   const [ password, setPassword ] = useState('');
   const [ error, setError ] = useState('');
   const [ loading, setLoading ] = useState(false);
 
-  const handleLogin = async (e: { preventDefault: () => void; }) => {
+  // ถ้าล็อกอินอยู่แล้ว ให้เด้งไป Dashboard ทันทีโดยไม่แสดงฟอร์มซ้ำ
+  useEffect(() => {
+    if (authLoading) return;
+    if (user) {
+      if (adminData) {
+        router.replace('/admin/dashboard');
+      } else if (ownerData) {
+        router.replace('/dashboard');
+      }
+    }
+  }, [user, ownerData, adminData, authLoading, router]);
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
@@ -31,8 +47,11 @@ export default function LoginPage() {
         // ถ้าไม่ใช่ Owner ให้ Logout ทันที
         await logoutUser();
         setError('บัญชีนี้ไม่มีสิทธิ์เข้าถึงระบบเจ้าของหอพัก');
+        setLoading(false);
+      } else {
+        // เข้าสู่ระบบสำเร็จ: นำทางไปยัง Dashboard ทันที และค้าง loading ไว้เพื่อความสมูท
+        router.replace('/dashboard');
       }
-      // ถ้าใช่ AuthContext จะพาไปหน้า Dashboard เอง
     } catch (error) {
       console.error("Login Error Catch:", error);
       if (error instanceof Error && 'code' in error) { 
@@ -44,17 +63,30 @@ export default function LoginPage() {
         } else { 
           setError('เกิดข้อผิดพลาด กรุณาลองอีกครั้ง');
         }
+      } else {
+        setError('เกิดข้อผิดพลาด กรุณาลองอีกครั้ง');
       }
-    } finally {
       setLoading(false);
     }
-    };
+  };
+
+  // แสดงหน้าโหลดหากตรวจพบว่ามี Session อยู่แล้ว เพื่อความเนียนตา
+  if (authLoading || (user && (ownerData || adminData))) {
+    return (
+      <div className="login-wrapper" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+        <div style={{ textAlign: 'center', color: '#64748b' }}>
+          <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: '32px', color: '#3b82f6', marginBottom: '16px' }}></i>
+          <p style={{ fontSize: '15px', fontWeight: '500' }}>กำลังโหลด...</p>
+        </div>
+      </div>
+    );
+  }
 
 
     return (
     <div className="login-wrapper">
       <div className="login-box">
-        <h1 className="login-head">Sign in</h1>
+        <h1 className="login-head">เข้าสู่ระบบ</h1>
 
         {error && (
           <div className="error">{error}</div>
@@ -84,7 +116,7 @@ export default function LoginPage() {
           </div>
 
           <button type="submit"  disabled={loading} className="login-button">
-            {loading ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}
+            {loading ? 'กำลังโหลด...' : 'เข้าสู่ระบบ'}
           </button>
         </form>
 
@@ -97,4 +129,4 @@ export default function LoginPage() {
       </div>
     </div>
     );
-    }
+}

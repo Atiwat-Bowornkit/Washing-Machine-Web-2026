@@ -18,45 +18,46 @@ interface AnalyticsPoint {
   revenue: number;
   usage: number;
   energy: number;
+  water: number;
 }
 
 const mockAnalyticsData: Record<Exclude<AnalyticsPeriod, 'custom'>, AnalyticsPoint[]> = {
   today: [
-    { name: '00:00', revenue: 120, usage: 4, energy: 2.8 },
-    { name: '04:00', revenue: 90, usage: 3, energy: 2.1 },
-    { name: '08:00', revenue: 360, usage: 12, energy: 8.4 },
-    { name: '12:00', revenue: 540, usage: 18, energy: 12.6 },
-    { name: '16:00', revenue: 690, usage: 23, energy: 16.1 },
-    { name: '20:00', revenue: 780, usage: 26, energy: 18.2 },
+    { name: '00:00', revenue: 120, usage: 4, energy: 2.8, water: 180 },
+    { name: '04:00', revenue: 90, usage: 3, energy: 2.1, water: 135 },
+    { name: '08:00', revenue: 360, usage: 12, energy: 8.4, water: 540 },
+    { name: '12:00', revenue: 540, usage: 18, energy: 12.6, water: 810 },
+    { name: '16:00', revenue: 690, usage: 23, energy: 16.1, water: 1035 },
+    { name: '20:00', revenue: 780, usage: 26, energy: 18.2, water: 1170 },
   ],
   '7days': [
-    { name: 'จ.', revenue: 1450, usage: 48, energy: 34.2 },
-    { name: 'อ.', revenue: 1740, usage: 58, energy: 41.1 },
-    { name: 'พ.', revenue: 1380, usage: 46, energy: 32.5 },
-    { name: 'พฤ.', revenue: 1920, usage: 64, energy: 45.4 },
-    { name: 'ศ.', revenue: 2250, usage: 75, energy: 52.8 },
-    { name: 'ส.', revenue: 2640, usage: 88, energy: 61.9 },
-    { name: 'อา.', revenue: 2310, usage: 77, energy: 54.1 },
+    { name: 'จ.', revenue: 1450, usage: 48, energy: 34.2, water: 2160 },
+    { name: 'อ.', revenue: 1740, usage: 58, energy: 41.1, water: 2610 },
+    { name: 'พ.', revenue: 1380, usage: 46, energy: 32.5, water: 2070 },
+    { name: 'พฤ.', revenue: 1920, usage: 64, energy: 45.4, water: 2880 },
+    { name: 'ศ.', revenue: 2250, usage: 75, energy: 52.8, water: 3375 },
+    { name: 'ส.', revenue: 2640, usage: 88, energy: 61.9, water: 3960 },
+    { name: 'อา.', revenue: 2310, usage: 77, energy: 54.1, water: 3465 },
   ],
   month: [
-    { name: 'สัปดาห์ 1', revenue: 7840, usage: 261, energy: 184.2 },
-    { name: 'สัปดาห์ 2', revenue: 8650, usage: 288, energy: 203.3 },
-    { name: 'สัปดาห์ 3', revenue: 7390, usage: 246, energy: 173.7 },
-    { name: 'สัปดาห์ 4', revenue: 9210, usage: 307, energy: 216.4 },
+    { name: 'สัปดาห์ 1', revenue: 7840, usage: 261, energy: 184.2, water: 11745 },
+    { name: 'สัปดาห์ 2', revenue: 8650, usage: 288, energy: 203.3, water: 12960 },
+    { name: 'สัปดาห์ 3', revenue: 7390, usage: 246, energy: 173.7, water: 11070 },
+    { name: 'สัปดาห์ 4', revenue: 9210, usage: 307, energy: 216.4, water: 13815 },
   ],
   year: [
-    { name: 'ม.ค.', revenue: 28200, usage: 940, energy: 662.4 },
-    { name: 'ก.พ.', revenue: 26100, usage: 870, energy: 613.1 },
-    { name: 'มี.ค.', revenue: 31400, usage: 1047, energy: 737.8 },
-    { name: 'เม.ย.', revenue: 29800, usage: 993, energy: 700.3 },
-    { name: 'พ.ค.', revenue: 33600, usage: 1120, energy: 789.6 },
-    { name: 'มิ.ย.', revenue: 35200, usage: 1173, energy: 827.2 },
-    { name: 'ก.ค.', revenue: 34100, usage: 1137, energy: 801.4 },
-    { name: 'ส.ค.', revenue: 36900, usage: 1230, energy: 867.2 },
-    { name: 'ก.ย.', revenue: 32800, usage: 1093, energy: 770.8 },
-    { name: 'ต.ค.', revenue: 37400, usage: 1247, energy: 878.9 },
-    { name: 'พ.ย.', revenue: 39100, usage: 1303, energy: 918.2 },
-    { name: 'ธ.ค.', revenue: 41200, usage: 1373, energy: 967.6 },
+    { name: 'ม.ค.', revenue: 28200, usage: 940, energy: 662.4, water: 42300 },
+    { name: 'ก.พ.', revenue: 26100, usage: 870, energy: 613.1, water: 39150 },
+    { name: 'มี.ค.', revenue: 31400, usage: 1047, energy: 737.8, water: 47115 },
+    { name: 'เม.ย.', revenue: 29800, usage: 993, energy: 700.3, water: 44685 },
+    { name: 'พ.ค.', revenue: 33600, usage: 1120, energy: 789.6, water: 50400 },
+    { name: 'มิ.ย.', revenue: 35200, usage: 1173, energy: 827.2, water: 52785 },
+    { name: 'ก.ค.', revenue: 34100, usage: 1137, energy: 801.4, water: 51165 },
+    { name: 'ส.ค.', revenue: 36900, usage: 1230, energy: 867.2, water: 55350 },
+    { name: 'ก.ย.', revenue: 32800, usage: 1093, energy: 770.8, water: 49185 },
+    { name: 'ต.ค.', revenue: 37400, usage: 1247, energy: 878.9, water: 56115 },
+    { name: 'พ.ย.', revenue: 39100, usage: 1303, energy: 918.2, water: 58635 },
+    { name: 'ธ.ค.', revenue: 41200, usage: 1373, energy: 967.6, water: 61785 },
   ],
 };
 
@@ -284,6 +285,7 @@ export default function DashboardPage() {
       revenue: Math.round(point.revenue * factor),
       usage: Math.max(1, Math.round(point.usage * factor)),
       energy: Number((point.energy * factor).toFixed(1)),
+      water: Math.round(point.water * factor),
     }));
   }, [analyticsPeriod, selectedDormFilter, selectedWasherFilter]);
 
@@ -293,8 +295,9 @@ export default function DashboardPage() {
         revenue: totals.revenue + point.revenue,
         usage: totals.usage + point.usage,
         energy: Number((totals.energy + point.energy).toFixed(1)),
+        water: totals.water + point.water,
       }),
-      { revenue: 0, usage: 0, energy: 0 }
+      { revenue: 0, usage: 0, energy: 0, water: 0 }
     ),
     [analyticsTrendData]
   );
@@ -472,6 +475,15 @@ export default function DashboardPage() {
 
         <div className="stat-card analytics-stat-card">
           <div className="stat-header">
+            <span className="stat-title">การใช้น้ำ</span>
+            <div className="stat-icon icon-water"><i className="fa-solid fa-droplet"></i></div>
+          </div>
+          <p className="stat-value">{analyticsTotals.water.toLocaleString()} <small>ลิตร</small></p>
+          <div className="stat-footer"><span>ปริมาณน้ำรวมโดยประมาณ</span></div>
+        </div>
+
+        <div className="stat-card analytics-stat-card">
+          <div className="stat-header">
             <span className="stat-title">Report ที่รอแก้ไข</span>
             <div className="stat-icon icon-reports"><i className="fa-solid fa-circle-exclamation"></i></div>
           </div>
@@ -644,32 +656,6 @@ export default function DashboardPage() {
         <article className="analytics-chart-card">
           <div className="analytics-card-header">
             <div>
-              <span className="analytics-card-kicker usage">POPULAR TIME</span>
-              <h2>ช่วงเวลาที่มีการใช้บริการ</h2>
-              <p>จำนวนครั้งแบ่งตามช่วงเวลาในหนึ่งวัน</p>
-            </div>
-            <span className="analytics-unit-chip usage">ครั้ง</span>
-          </div>
-          <div className="analytics-chart-area">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={scopedTimeSlotData} margin={{ top: 12, right: 16, left: 2, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#e2e8f0" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 11 }} dy={8} />
-                <YAxis allowDecimals={false} axisLine={false} tickLine={false} width={42} tick={{ fill: '#64748b', fontSize: 12 }} />
-                <Tooltip
-                  cursor={{ fill: '#ecfdf5' }}
-                  contentStyle={{ borderRadius: '12px', border: '1px solid #d1fae5', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
-                  formatter={value => [`${Number(value || 0).toLocaleString()} ครั้ง`, 'จำนวนการใช้งาน']}
-                />
-                <Bar dataKey="usage" fill="#10b981" radius={[8, 8, 0, 0]} maxBarSize={48} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </article>
-
-        <article className="analytics-chart-card">
-          <div className="analytics-card-header">
-            <div>
               <span className="analytics-card-kicker energy">ENERGY USAGE</span>
               <h2>การใช้ไฟฟ้า</h2>
               <p>หน่วยไฟฟ้าตามช่วงเวลาที่เลือก</p>
@@ -688,6 +674,64 @@ export default function DashboardPage() {
                   formatter={value => [`${Number(value || 0).toLocaleString()} kWh`, 'การใช้ไฟฟ้า']}
                 />
                 <Bar dataKey="energy" fill="#f59e0b" radius={[8, 8, 0, 0]} maxBarSize={48} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </article>
+
+        <article className="analytics-chart-card">
+          <div className="analytics-card-header">
+            <div>
+              <span className="analytics-card-kicker water">WATER USAGE</span>
+              <h2>การใช้น้ำ</h2>
+              <p>ปริมาณน้ำตามช่วงเวลาที่เลือก</p>
+            </div>
+            <span className="analytics-unit-chip water">ลิตร</span>
+          </div>
+          <div className="analytics-chart-area">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={analyticsTrendData} margin={{ top: 12, right: 16, left: 2, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#e2e8f0" />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} dy={8} />
+                <YAxis 
+                  axisLine={false} 
+                  tickLine={false} 
+                  width={46} 
+                  tick={{ fill: '#64748b', fontSize: 12 }}
+                  tickFormatter={value => value >= 1000 ? `${(value / 1000).toFixed(1)}k` : value} 
+                />
+                <Tooltip
+                  cursor={{ fill: '#f0f9ff' }}
+                  contentStyle={{ borderRadius: '12px', border: '1px solid #bae6fd', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
+                  formatter={value => [`${Number(value || 0).toLocaleString()} ลิตร`, 'การใช้น้ำ']}
+                />
+                <Bar dataKey="water" fill="#0284c7" radius={[8, 8, 0, 0]} maxBarSize={48} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </article>
+
+        <article className="analytics-chart-card popular-time-card">
+          <div className="analytics-card-header">
+            <div>
+              <span className="analytics-card-kicker usage">POPULAR TIME</span>
+              <h2>ช่วงเวลาที่มีการใช้บริการ</h2>
+              <p>จำนวนครั้งแบ่งตามช่วงเวลาในหนึ่งวัน</p>
+            </div>
+            <span className="analytics-unit-chip usage">ครั้ง</span>
+          </div>
+          <div className="analytics-chart-area">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={scopedTimeSlotData} margin={{ top: 12, right: 16, left: 2, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#e2e8f0" />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12, fontWeight: 600 }} dy={8} />
+                <YAxis allowDecimals={false} axisLine={false} tickLine={false} width={42} tick={{ fill: '#64748b', fontSize: 12 }} />
+                <Tooltip
+                  cursor={{ fill: '#ecfdf5' }}
+                  contentStyle={{ borderRadius: '12px', border: '1px solid #d1fae5', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
+                  formatter={value => [`${Number(value || 0).toLocaleString()} ครั้ง`, 'จำนวนการใช้งาน']}
+                />
+                <Bar dataKey="usage" fill="#10b981" radius={[8, 8, 0, 0]} maxBarSize={64} />
               </BarChart>
             </ResponsiveContainer>
           </div>

@@ -221,6 +221,15 @@
 }
 
 /* End of Styles */
+@media (max-width: 1200px) {
+  .owner-dashboard .analytics-stats-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .analytics-secondary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1024px) {
   .content-grid {
     grid-template-columns: 1fr;
@@ -439,6 +448,7 @@
 
 .analytics-card-kicker.usage { color: #059669; }
 .analytics-card-kicker.energy { color: #d97706; }
+.analytics-card-kicker.water { color: #0284c7; }
 .analytics-card-kicker.status { color: #7c3aed; }
 .analytics-card-kicker.comparison { color: #0891b2; }
 
@@ -627,8 +637,8 @@
 .analytics-filter-summary strong { color: #1e40af; }
 
 .owner-dashboard .analytics-stats-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
   margin-bottom: 24px;
 }
 
@@ -669,14 +679,25 @@
 
 .icon-usage { background: #dcfce7; color: #059669; }
 .icon-energy { background: #ffedd5; color: #d97706; }
+.icon-water { background: #e0f2fe; color: #0284c7; }
 .analytics-danger-text { color: #dc2626; font-weight: 700; }
 
-.analytics-primary-grid,
+.analytics-primary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  margin-bottom: 24px;
+}
+
 .analytics-secondary-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 24px;
   margin-bottom: 24px;
+}
+
+.popular-time-card {
+  grid-column: 1 / -1;
 }
 
 .analytics-chart-card,
@@ -728,6 +749,7 @@
 .analytics-unit-chip.revenue { color: #1d4ed8; background: #dbeafe; }
 .analytics-unit-chip.usage { color: #047857; background: #d1fae5; }
 .analytics-unit-chip.energy { color: #b45309; background: #ffedd5; }
+.analytics-unit-chip.water { color: #0369a1; background: #e0f2fe; }
 
 .analytics-chart-area {
   width: 100%;

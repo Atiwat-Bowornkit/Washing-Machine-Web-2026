@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import '@/components/styles/report.css';
 import { collection, onSnapshot, doc, setDoc, query, deleteDoc, updateDoc } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
@@ -9,6 +10,7 @@ import { useAuth } from '@/services/AuthContext';
 import { AdminData } from '@/types/database';
 
 export default function ManageAdminsPage() {
+  const router = useRouter();
   const { adminData: currentAdmin } = useAuth();
   const [admins, setAdmins] = useState<AdminData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -82,7 +84,11 @@ export default function ManageAdminsPage() {
       setFormData({ name: '', email: '', phone: '', address: '', password: '' });
     } catch (err: unknown) {
       console.error("Error saving admin:", err);
-      alert('เกิดข้อผิดพลาด: ' + (err instanceof Error ? err.message : 'ไม่สามารถดำเนินการได้'));
+      if (err && typeof err === 'object' && 'code' in err && (err as { code: string }).code === 'auth/email-already-in-use') {
+        alert('เกิดข้อผิดพลาด: อีเมลนี้ถูกใช้งานไปแล้วในระบบ กรุณาใช้อีเมลอื่น หรือตรวจสอบในระบบว่าอีเมลนี้เคยลงทะเบียนไว้แล้ว');
+      } else {
+        alert('เกิดข้อผิดพลาด: ' + (err instanceof Error ? err.message : 'ไม่สามารถดำเนินการได้'));
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -124,7 +130,7 @@ export default function ManageAdminsPage() {
       <div className="flex justify-between items-center mb-8">
         <h1 className="report-title m-0">จัดการผู้ดูแลระบบ (Admins)</h1>
         <button 
-          onClick={() => { setEditingAdmin(null); setIsModalOpen(true); setFormData({ name: '', email: '', phone: '', address: '', password: '' }); }}
+          onClick={() => router.push('/admin/admins/register')}
           className="bg-violet-500 hover:bg-violet-600 text-white border-none py-2.5 px-5 rounded-xl font-bold cursor-pointer flex items-center gap-2 transition-colors"
         >
           <i className="fa-solid fa-user-shield"></i> เพิ่ม Admin ใหม่

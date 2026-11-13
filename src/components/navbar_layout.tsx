@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import './styles/Navbar.css';
-import { logoutUser } from '@/services/auth';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/services/AuthContext';
 import React from 'react';
@@ -13,23 +12,7 @@ interface NavbarLayoutProps {
 
 export default function NavbarLayout({ children }: NavbarLayoutProps) {
   const pathname = usePathname();
-  const { user, ownerData, adminData, isAdmin } = useAuth();
-
-  const handleLogout = async () => {
-    const confirmLogout = window.confirm("คุณต้องการออกจากระบบใช่หรือไม่?");
-    if (!confirmLogout) return;
-
-    try {
-      console.log("Attempting to sign out...");
-      await logoutUser();
-      console.log("Sign out successful");
-      // ใช้ window.location.href เพื่อล้าง State ทั้งหมดและกลับไปหน้า login อย่างแน่นอน
-      window.location.href = '/login';
-    } catch (error) {
-      console.error("Logout Error:", error);
-      alert("เกิดข้อผิดพลาดในการออกจากระบบ: " + (error instanceof Error ? error.message : "ไม่ทราบสาเหตุ"));
-    }
-  };
+  const { user, ownerData, adminData, isAdmin, logout } = useAuth();
 
   const ownerMenuItems = [
     { name: 'Dashboard', path: '/dashboard', icon: 'fa-chart-pie' },
@@ -71,7 +54,7 @@ export default function NavbarLayout({ children }: NavbarLayoutProps) {
         </ul>
 
         <div className="logoutContainer">
-          <button className="logoutBtn" onClick={handleLogout}>
+          <button className="logoutBtn" onClick={logout}>
             <i className="fa-solid fa-right-from-bracket"></i>
             <span>Sign Out</span>
           </button>
@@ -84,12 +67,12 @@ export default function NavbarLayout({ children }: NavbarLayoutProps) {
         {/* แถบเมนูด้านบน (Top Navbar) */}
         <header className="topNavbar">
           <div className="navIcons">
-            <span style={{ marginRight: '12px', fontSize: '14px', fontWeight: '600', color: '#64748b' }}>
+            <span className="nav-user-name">
               {displayName}
             </span>
-            <Link href="/profile" className="nav-profile-link">
+            <Link href="/profile" className="nav-profile-link" title="คลิกเพื่อดูข้อมูลโปรไฟล์">
               <img 
-                src={user?.photoURL || "https://ui-avatars.com/api/?name=" + displayName + "&background=random&size=40"} 
+                src={user?.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName)}&background=random&size=80`} 
                 alt="Profile"
                 className="nav-avatar"
               />

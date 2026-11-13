@@ -55,6 +55,10 @@ export const loginUser = async (email: string, password: string): Promise<User> 
 
 export const logoutUser = async (): Promise<void> => {
     try {
+        if (typeof document !== 'undefined') {
+            document.cookie = "isLoggedIn=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
+            document.cookie = "userRole=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
+        }
         await signOut(auth);
     } catch (error) {
         throw error;

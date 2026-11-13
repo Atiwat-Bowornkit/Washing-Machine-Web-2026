@@ -14,6 +14,8 @@ interface AuthContextType {
   loading: boolean;
   isAdmin: boolean;
   isOwner: boolean;
+  isLoggingOut: boolean;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({ 
@@ -22,7 +24,9 @@ const AuthContext = createContext<AuthContextType>({
   adminData: null,
   loading: true,
   isAdmin: false,
-  isOwner: false
+  isOwner: false,
+  isLoggingOut: false,
+  logout: async () => {}
 });
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
@@ -30,8 +34,43 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [ownerData, setOwnerData] = useState<OwnerData | null>(null);
   const [adminData, setAdminData] = useState<AdminData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
+
+  const logout = async () => {
+    const confirmLogout = window.confirm("คุณต้องการออกจากระบบใช่หรือไม่?");
+    if (!confirmLogout) return;
+
+    try {
+      // 1. เข้าสู่สถานะโหลดทันที (แสดงหน้าจอโหลด "กำลังโหลด..." หน้าเดียวกับตอนเข้าสู่ระบบ)
+      setIsLoggingOut(true);
+
+      const targetLogin = adminData ? '/admin/login' : '/login';
+
+      // 2. เคลียร์ Cookies ทันที
+      document.cookie = "isLoggedIn=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
+      document.cookie = "userRole=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
+
+      // 3. เรียก Logout ใน Firebase
+      const { logoutUser } = await import('@/services/auth');
+      await logoutUser();
+
+      // 4. นำทางไปยังหน้า Login ทันทีแบบ SPA ไม่กระพริบ
+      router.replace(targetLogin);
+    } catch (error) {
+      setIsLoggingOut(false);
+      console.error("Logout Error:", error);
+      alert("เกิดข้อผิดพลาดในการออกจากระบบ: " + (error instanceof Error ? error.message : "ไม่ทราบสาเหตุ"));
+    }
+  };
+
+  useEffect(() => {
+    const publicPaths = ['/login', '/forget-password', '/admin/login'];
+    if (publicPaths.includes(pathname) && isLoggingOut) {
+      setIsLoggingOut(false);
+    }
+  }, [pathname, isLoggingOut]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
@@ -88,7 +127,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   useEffect(() => {
-    if (loading) return;
+    if (loading || isLoggingOut) return;
 
     const publicPaths = ['/login', '/forget-password', '/admin/login'];
     const isPublicPage = publicPaths.includes(pathname);
@@ -96,28 +135,28 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     if (!user) {
       if (!isPublicPage) {
-        router.push('/login');
+        router.replace(isAdminPath ? '/admin/login' : '/login');
       }
     } else {
       if (isPublicPage) {
         if (adminData) {
-          router.push('/admin/dashboard');
-        } else {
-          router.push('/dashboard');
+          router.replace('/admin/dashboard');
+        } else if (ownerData) {
+          router.replace('/dashboard');
         }
       } else if (isAdminPath && !adminData) {
-        router.push('/dashboard');
+        router.replace('/dashboard');
       } else if (!isAdminPath && adminData && pathname !== '/profile' && pathname !== '/admin/login') {
-        router.push('/admin/dashboard');
+        router.replace('/admin/dashboard');
       }
     }
-  }, [user, loading, pathname, router, adminData, ownerData]);
+  }, [user, loading, isLoggingOut, pathname, router, adminData, ownerData]);
 
   const isAdmin = !!adminData;
   const isOwner = !!ownerData;
 
   return (
-    <AuthContext.Provider value={{ user, ownerData, adminData, loading, isAdmin, isOwner }}>
+    <AuthContext.Provider value={{ user, ownerData, adminData, loading, isAdmin, isOwner, isLoggingOut, logout }}>
       {children}
     </AuthContext.Provider>
   );
