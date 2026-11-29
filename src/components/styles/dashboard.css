@@ -417,19 +417,19 @@
 
 .analytics-heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 24px;
-  margin-bottom: 20px;
+  margin-bottom: 24px;
 }
 
 .analytics-heading h1 {
-  margin: 4px 0 6px;
+  margin: 0;
   color: #0f172a;
-  font-size: clamp(26px, 3vw, 36px);
-  line-height: 1.2;
+  font-size: 26px;
+  line-height: 1.25;
   font-weight: 800;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
 }
 
 .analytics-heading p {

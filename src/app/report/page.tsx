@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import '@/components/styles/report.css';
 
-import { collection, onSnapshot, doc, getDoc, updateDoc, query, where, getDocs, writeBatch, documentId } from 'firebase/firestore'; 
+import { collection, doc, updateDoc, query, where, getDocs, writeBatch, documentId } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
-import { useAuth } from '@/services/AuthContext';
-import { ReportData, WasherData, UserData, parseReportStatus } from '@/types/database';
-import { fetchOwnerDormitoryIds } from '@/lib/dormitoryUtils';
+import { useOwnerData } from '@/services/OwnerDataContext';
+import LoadingSpinner from '@/components/LoadingSpinner';
+import { WasherData, UserData, parseReportStatus } from '@/types/database';
+import { chunkArray } from '@/lib/dormitoryUtils';
 
 interface ReportItem {
   id: string;
@@ -25,9 +26,9 @@ interface ReportItem {
 }
 
 export default function ReportPage() {
-  const { ownerData } = useAuth();
-  const [reports, setReports] = useState<ReportItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { reports: rawReports, dormMap, washers, loading } = useOwnerData();
+  const [userMap, setUserMap] = useState<Map<string, UserData | null>>(new Map());
+  const fetchedUserIdsRef = useRef<Set<string>>(new Set());
   const [selectedReport, setSelectedReport] = useState<ReportItem | null>(null);
   const [selectedReportIds, setSelectedReportIds] = useState<string[]>([]);
   const [selectedProblem, setSelectedProblem] = useState<string>('');
@@ -36,7 +37,6 @@ export default function ReportPage() {
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
   const [openFilterCol, setOpenFilterCol] = useState<string | null>(null);
-  const [hasMounted, setHasMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<'pending' | 'resolved'>('pending');
 
   useEffect(() => {
@@ -51,127 +51,84 @@ export default function ReportPage() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // ดึงข้อมูลผู้แจ้งแบบ batch (ครั้งละ 30 คน) เฉพาะ User_ID ที่ยังไม่มีในแคช
   useEffect(() => {
-    setHasMounted(true);
-    if (!ownerData?.id) return;
+    const missingIds = Array.from(
+      new Set(rawReports.map(r => r.User_ID).filter(id => id && !fetchedUserIdsRef.current.has(id)))
+    );
 
-    let unsubscribeReports: () => void;
+    if (missingIds.length === 0) return;
+    missingIds.forEach(id => fetchedUserIdsRef.current.add(id));
 
-    const setupReportsListener = async () => {
+    let cancelled = false;
+    const loadMissingUsers = async () => {
       try {
-        const dormIds = await fetchOwnerDormitoryIds(ownerData.id);
+        const chunks = chunkArray(missingIds, 30);
+        const snapshots = await Promise.all(
+          chunks.map(chunk => getDocs(query(collection(db, 'USER'), where(documentId(), 'in', chunk))))
+        );
 
-        if (dormIds.length === 0) {
-          setReports([]);
-          setLoading(false);
-          return;
-        }
+        if (cancelled) return;
 
-        const dormMap = new Map();
-        for (let i = 0; i < dormIds.length; i += 30) {
-          const chunk = dormIds.slice(i, i + 30);
-          const dormsSnapshot = await getDocs(query(collection(db, 'DORMITORY'), where(documentId(), 'in', chunk)));
-          dormsSnapshot.docs.forEach(d => dormMap.set(d.id, d.data()));
-        }
-
-        const washersSnapshot = await getDocs(query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', dormIds.slice(0, 30))));
-        const washerMap = new Map<string, WasherData>();
-        washersSnapshot.docs.forEach(d => washerMap.set(d.id, { id: d.id, ...d.data() } as WasherData));
-
-        const dormChunks: string[][] = [];
-        for (let i = 0; i < dormIds.length; i += 30) {
-          dormChunks.push(dormIds.slice(i, i + 30));
-        }
-
-        const userCache = new Map<string, UserData | null>();
-        const unsubscribeList: (() => void)[] = [];
-        const reportChunksMap = new Map<number, ReportItem[]>();
-
-        dormChunks.forEach((chunk, chunkIndex) => {
-          const q = query(collection(db, 'REPORT'), where('Dormitory_ID', 'in', chunk));
-
-          const unsub = onSnapshot(q, async (snapshot) => {
-            const docs = snapshot.docs;
-            
-            const missingUserIds = Array.from(new Set(
-              docs.map(d => d.data().User_ID).filter(id => id && !userCache.has(id))
-            )) as string[];
-
-            if (missingUserIds.length > 0) {
-              await Promise.all(missingUserIds.map(async (uid) => {
-                try {
-                  const userSnap = await getDoc(doc(db, 'USER', uid));
-                  userCache.set(uid, userSnap.exists() ? userSnap.data() as UserData : null);
-                } catch (err) {
-                  console.error("Error fetching user for report:", uid, err);
-                }
-              }));
-            }
-
-            const chunkData: ReportItem[] = docs.map((document) => {
-              const data = document.data() as ReportData;
-              const dormData = dormMap.get(data.Dormitory_ID);
-              
-              let userName = "ไม่ระบุชื่อ";
-              let userPhone = "ไม่ระบุเบอร์โทร";
-              let washerName = "ไม่ระบุเครื่อง";
-
-              if (data.User_ID) {
-                const userData = userCache.get(data.User_ID);
-                if (userData) {
-                  userName = userData.User_name || "ไม่ระบุชื่อ";
-                  userPhone = userData.User_phone || "ไม่ระบุเบอร์โทร";
-                }
-              }
-
-              const washerData = washerMap.get(data.Washer_ID);
-              if (washerData) {
-                washerName = washerData.Washer_name || "เครื่องที่ " + data.Washer_ID.substring(0,4);
-              }
-
-              const ts = data.Report_timestamp || data.created_at;
-              const statusNormalized = parseReportStatus(data.Report_status);
-
-              return {
-                id: document.id,
-                problem: data.Report_name || "ไม่ได้ระบุปัญหา",
-                detail: data.Report_detail || "ไม่มีรายละเอียดเพิ่มเติม",
-                dormName: dormData?.Dormitory_name || "ไม่ระบุหอพัก",
-                washerName: washerName,
-                date: ts ? ts.toDate().toLocaleString('th-TH') : "ไม่ระบุวันที่",
-                timestamp: ts?.toDate() || new Date(0),
-                userName: userName,
-                userPhone: userPhone,
-                status: statusNormalized,
-                imageUrl: data.Report_image || null,
-                washerId: data.Washer_ID
-              };
-            });
-
-            reportChunksMap.set(chunkIndex, chunkData);
-
-            const allReports = Array.from(reportChunksMap.values()).flat();
-            allReports.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime()); 
-            setReports(allReports);
-            setLoading(false);
+        setUserMap(prev => {
+          const next = new Map(prev);
+          missingIds.forEach(id => {
+            if (!next.has(id)) next.set(id, null);
           });
-
-          unsubscribeList.push(unsub);
+          snapshots.forEach(snap => {
+            snap.docs.forEach(d => next.set(d.id, d.data() as UserData));
+          });
+          return next;
         });
-
-        unsubscribeReports = () => unsubscribeList.forEach(u => u());
-      } catch (error) {
-        console.error("Error setting up reports listener:", error);
-        setLoading(false);
+      } catch (err) {
+        console.error('Error fetching users for reports:', err);
       }
     };
 
-    setupReportsListener();
-
+    loadMissingUsers();
     return () => {
-      if (unsubscribeReports) unsubscribeReports();
+      cancelled = true;
     };
-  }, [ownerData?.id]);
+  }, [rawReports]);
+
+  const washerMap = useMemo(() => {
+    const map = new Map<string, WasherData>();
+    washers.forEach(w => map.set(w.id, w));
+    return map;
+  }, [washers]);
+
+  const reports = useMemo<ReportItem[]>(() => {
+    const items = rawReports.map(data => {
+      const dormData = dormMap.get(data.Dormitory_ID);
+      const userData = data.User_ID ? userMap.get(data.User_ID) : null;
+      const washerData = washerMap.get(data.Washer_ID);
+      const ts = data.Report_timestamp || data.created_at;
+
+      const userName = userData?.User_name || 'ไม่ระบุชื่อ';
+      const userPhone = userData?.User_phone || 'ไม่ระบุเบอร์โทร';
+      const washerName = washerData
+        ? washerData.Washer_name || 'เครื่องที่ ' + data.Washer_ID.substring(0, 4)
+        : 'ไม่ระบุเครื่อง';
+
+      return {
+        id: data.id,
+        problem: data.Report_name || 'ไม่ได้ระบุปัญหา',
+        detail: data.Report_detail || 'ไม่มีรายละเอียดเพิ่มเติม',
+        dormName: dormData?.Dormitory_name || 'ไม่ระบุหอพัก',
+        washerName,
+        date: ts ? ts.toDate().toLocaleString('th-TH') : 'ไม่ระบุวันที่',
+        timestamp: ts?.toDate() || new Date(0),
+        userName,
+        userPhone,
+        status: parseReportStatus(data.Report_status),
+        imageUrl: data.Report_image || null,
+        washerId: data.Washer_ID,
+      };
+    });
+
+    items.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+    return items;
+  }, [rawReports, dormMap, userMap, washerMap]);
 
   const handleUpdateStatus = async (report: ReportItem) => {
     const confirmMsg = `คุณต้องการทำรายการนี้ว่า 'ดำเนินการแก้ไขแล้ว' ใช่หรือไม่?\n(เครื่อง: ${report.washerName} จะเปลี่ยนเป็นพร้อมใช้งาน)`;
@@ -201,19 +158,22 @@ export default function ReportPage() {
   };
 
   // ดึงรายการปัญหาทั้งหมดสำหรับ Filter
-  const problemOptions = Array.from(
-    new Set(reports.map(r => r.problem).filter(Boolean))
-  ).sort((a, b) => a.localeCompare(b, 'th'));
+  const problemOptions = useMemo(
+    () => Array.from(new Set(reports.map(r => r.problem).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'th')),
+    [reports]
+  );
 
   // ดึงรายชื่อเครื่องซักผ้าทั้งหมดสำหรับ Dropdown
-  const washerOptions = Array.from(
-    new Set(reports.map(r => r.washerName).filter(Boolean))
-  ).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
+  const washerOptions = useMemo(
+    () => Array.from(new Set(reports.map(r => r.washerName).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'th', { numeric: true })),
+    [reports]
+  );
 
   // ดึงรายชื่อผู้รายงานทั้งหมดสำหรับ Filter
-  const userOptions = Array.from(
-    new Set(reports.map(r => r.userName).filter(Boolean))
-  ).sort((a, b) => a.localeCompare(b, 'th'));
+  const userOptions = useMemo(
+    () => Array.from(new Set(reports.map(r => r.userName).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'th')),
+    [reports]
+  );
 
   // ฟังก์ชันตรวจสอบช่วงวันที่ (รองรับทั้ง startDate และ endDate)
   const isDateInRange = (ts: Date, startStr: string, endStr: string) => {
@@ -317,12 +277,11 @@ export default function ReportPage() {
 
   const hasActiveFilter = Boolean(selectedProblem || selectedWasher || selectedUser || startDate || endDate);
 
-  if (!hasMounted) return null;
-  if (loading) return <div className="loading-container">กำลังดึงข้อมูลรายงาน...</div>;
+  if (loading) return <div className="loading-container"><LoadingSpinner label="กำลังดึงข้อมูลรายงาน..." /></div>;
 
   return (
     <div className="report-container">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px', flexWrap: 'wrap', gap: '16px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '16px' }}>
           <h1 className="report-title" style={{ margin: 0 }}>จัดการการแจ้งปัญหา</h1>
           {activeTab === 'pending' && pendingReports.length > 0 && (
             <button 

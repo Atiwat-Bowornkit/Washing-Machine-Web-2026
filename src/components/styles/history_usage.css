@@ -12,9 +12,11 @@
 }
 
 .history-title {
-    font-size: 24px;
-    font-weight: 700;
-    color: #1e293b;
+    font-size: 26px;
+    font-weight: 800;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    color: #0f172a;
     margin: 0;
 }
 

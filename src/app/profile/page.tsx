@@ -1,306 +1,664 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useAuth } from "@/services/AuthContext";
+import { useOwnerData } from "@/services/OwnerDataContext";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { updatePasswordUser } from "@/services/auth";
-import { OwnerData, AdminData } from "@/types/database";
+import { reauthenticateAndChangePassword } from "@/services/auth";
+import { OwnerData, AdminData, parseWasherStatus } from "@/types/database";
+import LoadingSpinner from "@/components/LoadingSpinner";
+import "@/components/styles/profile.css";
+
+interface PasswordFieldProps {
+  label: string;
+  value: string;
+  placeholder: string;
+  show: boolean;
+  onToggleShow: () => void;
+  onChange: (val: string) => void;
+}
+
+function PasswordField({
+  label,
+  value,
+  placeholder,
+  show,
+  onToggleShow,
+  onChange,
+}: PasswordFieldProps) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="text-sm font-medium text-slate-600">{label}</label>
+      <div className="relative">
+        <input
+          type={show ? "text" : "password"}
+          className="w-full px-3.5 py-2.5 pr-10 bg-slate-50/70 border border-slate-200 rounded-lg text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-slate-400 focus:outline-none transition-colors"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+        />
+        <button
+          type="button"
+          onClick={onToggleShow}
+          aria-label={show ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
+        >
+          <i className={`fa-solid ${show ? "fa-eye-slash" : "fa-eye"} text-sm`} />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function ProfilePage() {
   const { user, ownerData, adminData, isAdmin, loading: authLoading } = useAuth();
-  
-  // Local state for profile data to ensure reactivity after saving
+  const { dorms, washers, brokenWasherIds, loading: ownerDataLoading } = useOwnerData();
   const [profile, setProfile] = useState<OwnerData | AdminData | null>(null);
-  
-  // State for Password visibility
-  const [showPassword, setShowPassword] = useState(false);
 
-  // State for Editing
-  const [isEditing, setIsEditing] = useState(false);
+  // Modal state
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isEditingPassword, setIsEditingPassword] = useState(false);
+
+  // Profile & password saving state
   const [isSaving, setIsSaving] = useState(false);
-  const [formData, setFormData] = useState({
-    name: "",
-    tel: "",
-    address: "",
-    New_password: ""
+  const [profileForm, setProfileForm] = useState({ name: "", tel: "", address: "" });
+  const [passwordForm, setPasswordForm] = useState({
+    currentPassword: "",
+    newPassword: "",
+    confirmPassword: "",
   });
+  const [showPwd, setShowPwd] = useState({ current: false, next: false, confirm: false });
+
+  // Dorm search filter
+  const [dormSearch, setDormSearch] = useState("");
+
+  // Feedback banner
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [modalError, setModalError] = useState("");
 
   useEffect(() => {
     const data = isAdmin ? adminData : ownerData;
     if (data) {
       setProfile(data);
-      setFormData({
-        name: "",
-        tel: "",
-        address: isAdmin ? ((data as AdminData).Admin_address || "") : ((data as OwnerData).Owner_address || ""),
-        New_password: ""
-      });
     }
   }, [ownerData, adminData, isAdmin]);
 
-  const handleSave = async () => {
-    const currentData = isAdmin ? adminData : ownerData;
-    if (!currentData?.id || !user) return;
-    
-    setIsSaving(true);
-    try {
-      // 1. Update Password in Firebase Auth if a new one is provided
-      if (formData.New_password) {
-        try {
-          await updatePasswordUser(user, formData.New_password);
-        } catch (authErr: unknown) {
-          console.error("Auth Password Update Error:", authErr);
-          if (authErr && typeof authErr === 'object' && 'code' in authErr && authErr.code === 'auth/requires-recent-login') {
-            alert("เพื่อความปลอดภัย กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่อีกครั้งก่อนทำการเปลี่ยนรหัสผ่าน");
-            setIsSaving(false);
-            return;
-          }
-          throw authErr;
-        }
-      }
+  const washerStatsByDorm = useMemo(() => {
+    const map = new Map<string, { total: number; ready: number; busy: number; maint: number }>();
+    washers.forEach((w) => {
+      const curr = map.get(w.Dormitory_ID) || { total: 0, ready: 0, busy: 0, maint: 0 };
+      const status = brokenWasherIds.has(w.id) ? "maintenance" : parseWasherStatus(w.Washer_status);
+      curr.total += 1;
+      if (status === "ready") curr.ready += 1;
+      else if (status === "busy") curr.busy += 1;
+      else if (status === "maintenance") curr.maint += 1;
+      map.set(w.Dormitory_ID, curr);
+    });
+    return map;
+  }, [washers, brokenWasherIds]);
 
-      // 2. Update Data in Firestore
-      const docRef = doc(db, isAdmin ? "ADMIN" : "OWNER", currentData.id);
-      const currentName = isAdmin ? ((profile as AdminData)?.Admin_name || "") : ((profile as OwnerData)?.Owner_name || "");
-      const currentTel = isAdmin ? ((profile as AdminData)?.Admin_tel || "") : (((profile as OwnerData)?.Owner_tel || (profile as OwnerData)?.Owner_phone) || "");
-      const currentAddress = isAdmin ? ((profile as AdminData)?.Admin_address || "") : ((profile as OwnerData)?.Owner_address || "");
-
-      const finalName = formData.name.trim() ? formData.name.trim() : currentName;
-      const finalTel = formData.tel.trim() ? formData.tel.trim() : currentTel;
-      const finalAddress = formData.address.trim() ? formData.address.trim() : currentAddress;
-
-      const updateData = isAdmin ? {
-        Admin_name: finalName,
-        Admin_tel: finalTel,
-        Admin_address: finalAddress
-      } : {
-        Owner_name: finalName,
-        Owner_tel: finalTel,
-        Owner_address: finalAddress
-      };
-      
-      await updateDoc(docRef, updateData);
-      
-      setProfile((prev) => {
-        if (!prev) return null;
-        return {
-          ...prev,
-          ...updateData
-        } as OwnerData | AdminData;
-      });
-      
-      setIsEditing(false);
-      setFormData({ name: "", tel: "", address: finalAddress, New_password: "" });
-      alert("บันทึกข้อมูลเรียบร้อยแล้ว");
-    } catch (error) {
-      console.error("Error updating profile:", error);
-      alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
-    } finally {
-      setIsSaving(false);
-    }
-  };
+  const filteredDorms = useMemo(() => {
+    const term = dormSearch.trim().toLowerCase();
+    if (!term) return dorms;
+    return dorms.filter(
+      (d) =>
+        (d.Dormitory_name && d.Dormitory_name.toLowerCase().includes(term)) ||
+        (d.Dormitory_address && d.Dormitory_address.toLowerCase().includes(term))
+    );
+  }, [dorms, dormSearch]);
 
   if (authLoading || !profile) {
     return (
-      <div className="bg-slate-50 block py-10 min-h-screen">
-        <div className="max-w-2xl mx-auto">
-          {/* Profile avatar skeleton - Centered */}
-          <div className="flex justify-center mb-6">
-            <div className="bg-gray-200 border-4 border-white h-40 w-40 rounded-full shadow-md animate-pulse"></div>
+      <div className="profile-container">
+        <div className="w-full animate-pulse space-y-6">
+          <div className="profile-page-header">
+            <div className="h-8 w-36 bg-slate-200 rounded" />
           </div>
-
-          {/* Profile general information skeleton */}
-          <div className="bg-white border border-gray-200 rounded-xl p-8 flex flex-col shadow-sm">
-            <div className="mb-2 bg-gray-200 h-8 w-40 animate-pulse rounded"></div>
-            <div className="mb-1 bg-gray-200 h-5 w-96 animate-pulse rounded"></div>
-            <div className="pt-8 flex gap-8">
-              {[1, 2].map((i) => (
-                <div key={i} className="flex flex-col">
-                  <div className="mb-1 bg-gray-200 h-5 w-20 animate-pulse rounded"></div>
-                  <div className="mb-1 bg-gray-200 h-5 w-16 animate-pulse rounded"></div>
-                </div>
-              ))}
+          <div className="profile-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-5">
+              <div className="h-[72px] w-[72px] rounded-full bg-slate-200 shrink-0" />
+              <div className="space-y-2.5">
+                <div className="h-7 w-48 bg-slate-200 rounded" />
+                <div className="h-4 w-64 bg-slate-100 rounded" />
+              </div>
             </div>
+            <div className="h-9 w-28 bg-slate-100 rounded-lg" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5 max-w-[980px]">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="profile-card overflow-hidden">
+                <div className="aspect-[16/10] bg-slate-100" />
+                <div className="p-4 space-y-2">
+                  <div className="h-4 w-36 bg-slate-200 rounded" />
+                  <div className="h-3 w-48 bg-slate-100 rounded" />
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </div>
     );
   }
 
-  const displayName = isAdmin ? (profile as AdminData).Admin_name : ((profile as OwnerData).Owner_name || "ไม่ระบุชื่อ");
-  const displayEmail = isAdmin ? (profile as AdminData).Admin_email : ((profile as OwnerData).Owner_email || user?.email);
-  const displayTel = isAdmin ? (profile as AdminData).Admin_tel : ((profile as OwnerData).Owner_tel || (profile as OwnerData).Owner_phone);
-  const displayAddress = isAdmin ? (profile as AdminData).Admin_address : (profile as OwnerData).Owner_address;
+  const displayName = isAdmin
+    ? (profile as AdminData).Admin_name || "ไม่ระบุชื่อ"
+    : (profile as OwnerData).Owner_name || "ไม่ระบุชื่อ";
+  const displayEmail = isAdmin
+    ? (profile as AdminData).Admin_email
+    : (profile as OwnerData).Owner_email || user?.email || "-";
+  const displayTel = isAdmin
+    ? (profile as AdminData).Admin_tel || ""
+    : (profile as OwnerData).Owner_tel || (profile as OwnerData).Owner_phone || "";
+  const displayAddress = isAdmin
+    ? (profile as AdminData).Admin_address || ""
+    : (profile as OwnerData).Owner_address || "";
+
+  const openEditModal = () => {
+    setModalError("");
+    setFeedback(null);
+    setProfileForm({
+      name: displayName === "ไม่ระบุชื่อ" ? "" : displayName,
+      tel: displayTel,
+      address: displayAddress,
+    });
+    setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+    setShowPwd({ current: false, next: false, confirm: false });
+    setIsEditingPassword(false);
+    setIsEditModalOpen(true);
+  };
+
+  const handleSaveModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const currentData = isAdmin ? adminData : ownerData;
+    if (!currentData?.id || !user) return;
+
+    const finalName = profileForm.name.trim();
+    if (!finalName) {
+      setModalError("กรุณากรอกชื่อ-นามสกุล");
+      return;
+    }
+
+    const { currentPassword, newPassword, confirmPassword } = passwordForm;
+    const wantsPasswordChange =
+      isEditingPassword && Boolean(currentPassword || newPassword || confirmPassword);
+
+    if (wantsPasswordChange) {
+      if (!currentPassword) {
+        setModalError("กรุณากรอกรหัสผ่านเดิมเพื่อยืนยันตัวตน");
+        return;
+      }
+      if (newPassword.length < 6) {
+        setModalError("รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร");
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setModalError("รหัสผ่านใหม่และยืนยันรหัสผ่านใหม่ไม่ตรงกัน");
+        return;
+      }
+      if (newPassword === currentPassword) {
+        setModalError("รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม");
+        return;
+      }
+    }
+
+    setModalError("");
+    setIsSaving(true);
+    try {
+      if (wantsPasswordChange) {
+        try {
+          await reauthenticateAndChangePassword(user, currentPassword, newPassword);
+        } catch (authErr: unknown) {
+          console.error("Auth Password Update Error:", authErr);
+          const code =
+            authErr && typeof authErr === "object" && "code" in authErr
+              ? String((authErr as { code: unknown }).code)
+              : "";
+
+          if (code === "auth/wrong-password" || code === "auth/invalid-credential") {
+            setModalError("รหัสผ่านเดิมไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง");
+          } else if (code === "auth/weak-password") {
+            setModalError("รหัสผ่านใหม่คาดเดาง่ายเกินไป ต้องมีอย่างน้อย 6 ตัวอักษร");
+          } else if (code === "auth/too-many-requests") {
+            setModalError("กรอกรหัสผ่านผิดหลายครั้งเกินไป กรุณารอสักครู่แล้วลองใหม่");
+          } else if (code === "auth/requires-recent-login") {
+            setModalError("เพื่อความปลอดภัย กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่ก่อนเปลี่ยนรหัสผ่าน");
+          } else {
+            setModalError("ไม่สามารถเปลี่ยนรหัสผ่านได้ กรุณาลองใหม่อีกครั้ง");
+          }
+          setIsSaving(false);
+          return;
+        }
+      }
+
+      const docRef = doc(db, isAdmin ? "ADMIN" : "OWNER", currentData.id);
+      const updateData = isAdmin
+        ? {
+            Admin_name: finalName,
+            Admin_tel: profileForm.tel.trim(),
+            Admin_address: profileForm.address.trim(),
+          }
+        : {
+            Owner_name: finalName,
+            Owner_tel: profileForm.tel.trim(),
+            Owner_address: profileForm.address.trim(),
+          };
+
+      await updateDoc(docRef, updateData);
+      setProfile((prev) => (prev ? ({ ...prev, ...updateData } as OwnerData | AdminData) : null));
+      setIsEditModalOpen(false);
+      setIsEditingPassword(false);
+      setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+      setFeedback({
+        type: "success",
+        text: wantsPasswordChange
+          ? "บันทึกข้อมูลและเปลี่ยนรหัสผ่านเรียบร้อยแล้ว"
+          : "บันทึกข้อมูลโปรไฟล์เรียบร้อยแล้ว",
+      });
+    } catch (error) {
+      console.error("Error updating profile:", error);
+      setModalError("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   return (
-    <div className="bg-slate-50 block py-10 min-h-screen">
-      <div className="max-w-2xl mx-auto">
-        
-        {/* Profile avatar - Centered */}
-        <div className="flex justify-center mb-6">
-          <img 
-            src={user?.photoURL || "https://ui-avatars.com/api/?name=" + (displayName || "User") + "&background=random&size=160"} 
-            alt="Profile Avatar"
-            className="bg-white border-4 border-white h-40 w-40 rounded-full shadow-lg object-cover" 
-          />
+    <div className="profile-container">
+      <div className="w-full">
+        <div className="profile-page-header">
         </div>
 
-        {/* Profile general information */}
-        <div className="bg-white border border-gray-200 rounded-xl p-8 flex flex-col shadow-sm mb-6">
-          {isEditing ? (
-            <div className="flex flex-col gap-4 mb-6">
-              <div className="flex justify-between items-center">
-                <span className={`px-3 py-1 rounded-full text-sm font-medium ${isAdmin ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'}`}>
-                  {isAdmin ? 'ผู้ดูแลระบบ (Admin)' : 'เจ้าของหอพัก (Owner)'}
-                </span>
-                <p className="text-sm text-gray-500">{displayEmail}</p>
-              </div>
-              <div className="flex flex-col gap-2">
-                <label className="text-sm font-semibold text-gray-600">ชื่อ-นามสกุล</label>
-                <input 
-                  type="text"
-                  className="w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-xl font-bold text-gray-800"
-                  value={formData.name}
-                  onChange={(e) => setFormData({...formData, name: e.target.value})}
-                  placeholder={displayName || "กรอกชื่อ-นามสกุล"}
-                />
+        {/* Feedback Banner */}
+        {feedback && (
+          <div
+            className={`mb-6 px-4 py-3.5 rounded-xl text-sm font-medium flex items-center justify-between gap-3 border ${
+              feedback.type === "success"
+                ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                : "bg-red-50 border-red-200 text-red-700"
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <i
+                className={`fa-solid ${
+                  feedback.type === "success" ? "fa-circle-check" : "fa-circle-exclamation"
+                }`}
+              />
+              <span>{feedback.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              className="text-current opacity-60 hover:opacity-100 cursor-pointer"
+              aria-label="ปิดข้อความแจ้งเตือน"
+            >
+              <i className="fa-solid fa-xmark text-sm" />
+            </button>
+          </div>
+        )}
+
+        {/* Top Minimal Profile Header */}
+        <header className="profile-card p-6 mb-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            {/* Left: Avatar + Name + Contact */}
+            <div className="flex items-center gap-5 min-w-0">
+              <img
+                src={
+                  user?.photoURL ||
+                  `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName)}&background=f1f5f9&color=1e293b&size=160`
+                }
+                alt="Profile Avatar"
+                className="h-[72px] w-[72px] rounded-full object-cover border border-slate-200 shrink-0 bg-slate-100"
+              />
+              <div className="min-w-0">
+                <h2 className="text-[22px] leading-tight font-bold text-[#0f172a] tracking-tight truncate">
+                  {displayName}
+                </h2>
+                <p className="text-[14px] text-[#64748b] mt-1 truncate">
+                  {displayEmail}
+                  {displayTel ? ` · ${displayTel}` : ""}
+                </p>
+                {displayAddress && (
+                  <p className="text-[13px] text-slate-400 mt-0.5 truncate">{displayAddress}</p>
+                )}
               </div>
             </div>
-          ) : (
-            <div className="flex justify-between items-start mb-6">
-              <div className="flex-1 mr-4">
-                <h1 className="text-2xl font-bold text-gray-800 mb-1">{displayName}</h1>
-                <p className="text-gray-600">{displayEmail}</p>
-              </div>
-              <div className="flex flex-col items-end gap-2">
-                <span className={`px-3 py-1 rounded-full text-sm font-medium ${isAdmin ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'}`}>
-                  {isAdmin ? 'ผู้ดูแลระบบ (Admin)' : 'เจ้าของหอพัก (Owner)'}
-                </span>
-                <button 
-                  onClick={() => {
-                    setFormData({
-                      name: "",
-                      tel: "",
-                      address: displayAddress || "",
-                      New_password: ""
-                    });
-                    setIsEditing(true);
-                  }}
-                  className="text-blue-600 hover:text-blue-800 text-sm font-semibold flex items-center gap-1 transition-colors"
-                >
-                  <i className="fa-solid fa-pen-to-square"></i> แก้ไขโปรไฟล์
-                </button>
-              </div>
+
+            {/* Right: Edit Profile button + quick summary stats */}
+            <div className="flex sm:flex-col sm:items-end justify-between gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={openEditModal}
+                className="px-4 py-2 rounded-[10px] border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors cursor-pointer"
+              >
+                Edit Profile
+              </button>
+
+              {!isAdmin && (
+                <div className="flex items-center gap-6 text-[13px] text-[#64748b]">
+                  <span>
+                    <strong className="text-[#0f172a] font-bold text-[15px]">{dorms.length}</strong> หอพัก
+                  </span>
+                  <span>
+                    <strong className="text-[#0f172a] font-bold text-[15px]">{washers.length}</strong> เครื่องซักผ้า
+                  </span>
+                </div>
+              )}
             </div>
-          )}
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-            <div className="flex flex-col gap-2">
-              <label className="text-xs font-semibold text-gray-400 uppercase">เบอร์โทรศัพท์</label>
-              {isEditing ? (
-                <input 
-                  type="text"
-                  className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                  value={formData.tel}
-                  onChange={(e) => setFormData({...formData, tel: e.target.value})}
-                  placeholder={displayTel || "กรอกเบอร์โทรศัพท์ (เช่น 081-234-5678)"}
-                />
-              ) : (
-                <div className="flex flex-row space-x-2 items-center text-gray-700">
-                  <i className="fa-solid fa-phone text-blue-500"></i>
-                  <span className="font-medium">{displayTel || "ไม่ระบุเบอร์โทรศัพท์"}</span>
+          </div>
+        </header>
+
+        {/* Bottom Section: Owned Dormitories for Owner, or Account Details for Admin */}
+        {!isAdmin ? (
+          <section>
+            {/* Toolbar */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+              <h2 className="text-[18px] font-extrabold text-[#1e293b]">
+                หอพักที่เป็นเจ้าของ
+                <span className="ml-2 text-[13px] font-normal text-slate-400">
+                  ({filteredDorms.length})
+                </span>
+              </h2>
+
+              {dorms.length > 0 && (
+                <div className="flex items-center gap-2.5">
+                  <div className="relative">
+                    <i className="fa-solid fa-magnifying-glass text-slate-400 text-xs absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={dormSearch}
+                      onChange={(e) => setDormSearch(e.target.value)}
+                      placeholder="ค้นหาหอพัก..."
+                      className="pl-9 pr-3.5 py-2 w-52 sm:w-60 text-[13px] bg-white border border-slate-200 rounded-[10px] text-slate-800 placeholder:text-slate-400 focus:border-blue-400 focus:outline-none transition-colors"
+                    />
+                  </div>
+                  {dormSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setDormSearch("")}
+                      className="text-[13px] text-slate-400 hover:text-slate-700 underline underline-offset-2 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
                 </div>
               )}
             </div>
 
-            <div className="flex flex-col gap-2">
-              <label className="text-xs font-semibold text-gray-400 uppercase">เปลี่ยนรหัสผ่านใหม่</label>
-              <div className="relative">
-                {isEditing ? (
-                  <input 
-                    type={showPassword ? "text" : "password"}
-                    className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                    value={formData.New_password}
-                    onChange={(e) => setFormData({...formData, New_password: e.target.value})}
-                    placeholder="ปล่อยว่างหากไม่ต้องการเปลี่ยน"
-                  />
-                ) : (
-                  <div className="flex items-center gap-2 text-gray-700">
-                    <i className="fa-solid fa-key text-blue-500"></i>
-                    <span className="font-medium font-mono">••••••••</span>
-                  </div>
-                )}
-                {isEditing && (
-                  <button 
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                  >
-                    <i className={`fa-solid ${showPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
-                  </button>
-                )}
+            {ownerDataLoading ? (
+              <div className="py-12 flex justify-center text-slate-500 text-sm">
+                <LoadingSpinner label="กำลังโหลดข้อมูลหอพัก..." />
               </div>
-            </div>
-          </div>
-
-          {!isAdmin && (
-            <div className="pt-6 flex gap-12 border-t border-gray-100 pb-6">
-              <div className="flex flex-col">
-                <div className="flex items-center gap-2">
-                  <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                  <span className="font-bold text-gray-800 text-xl">Active</span>
-                </div>
-                <span className="text-sm text-gray-500 font-medium">สถานะบัญชี</span>
+            ) : dorms.length === 0 ? (
+              <div className="py-12 text-center bg-white border border-dashed border-slate-200 rounded-2xl">
+                <i className="fa-solid fa-building text-2xl text-slate-300 mb-2 block" />
+                <p className="text-sm font-medium text-slate-600">ยังไม่มีหอพักในความดูแล</p>
+                <p className="text-xs text-slate-400 mt-1">
+                  ติดต่อผู้ดูแลระบบเพื่อเพิ่มหอพักเข้าสู่บัญชีของคุณ
+                </p>
               </div>
-            </div>
-          )}
-          
-          <div className="py-6 border-t border-gray-100">
-            <h2 className="text-lg font-semibold text-gray-800 mb-3">ที่อยู่ / ข้อมูลเพิ่มเติม</h2>
-            {isEditing ? (
-              <textarea 
-                className="w-full p-4 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none min-h-[100px] text-gray-700"
-                value={formData.address}
-                onChange={(e) => setFormData({...formData, address: e.target.value})}
-                placeholder="ระบุที่อยู่หรือข้อมูลติดต่อเพิ่มเติม..."
-              />
+            ) : filteredDorms.length === 0 ? (
+              <div className="py-10 text-center text-sm text-slate-400">
+                ไม่พบหอพักที่ตรงกับ &ldquo;{dormSearch}&rdquo;
+              </div>
             ) : (
-              <div className="text-gray-600 leading-relaxed bg-gray-50 p-4 rounded-xl border border-gray-100 min-h-[80px]">
-                {displayAddress || "ไม่มีข้อมูลที่อยู่"}
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5 max-w-[980px]">
+                {filteredDorms.map((dorm) => {
+                  const stat = washerStatsByDorm.get(dorm.id) || {
+                    total: 0,
+                    ready: 0,
+                    busy: 0,
+                    maint: 0,
+                  };
+
+                  return (
+                    <Link
+                      key={dorm.id}
+                      href="/washer-info"
+                      className="group block profile-card overflow-hidden hover:border-blue-300 transition-all"
+                    >
+                      {/* Thumbnail */}
+                      <div className="relative aspect-[16/10] bg-slate-100 overflow-hidden">
+                        {dorm.Dormitory_image_url ? (
+                          <img
+                            src={dorm.Dormitory_image_url}
+                            alt={dorm.Dormitory_name}
+                            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).src =
+                                "https://placehold.co/600x400/f1f5f9/94a3b8?text=Dormitory";
+                            }}
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-slate-300">
+                            <i className="fa-solid fa-building text-2xl" />
+                          </div>
+                        )}
+                        <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-slate-900/80 backdrop-blur-xs text-white text-[11px] font-semibold">
+                          {stat.total} เครื่อง
+                        </span>
+                      </div>
+
+                      {/* Card Body */}
+                      <div className="p-4">
+                        <h3 className="text-[15px] font-bold text-[#1e293b] truncate group-hover:text-blue-600 transition-colors">
+                          {dorm.Dormitory_name}
+                        </h3>
+                        <p className="text-[12px] text-[#64748b] mt-0.5 truncate">
+                          {dorm.Dormitory_address || "ไม่มีข้อมูลที่อยู่"}
+                        </p>
+
+                        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-[#64748b]">
+                          <div className="flex items-center gap-3">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                              ว่าง {stat.ready}
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                              ทำงาน {stat.busy}
+                            </span>
+                            {stat.maint > 0 && (
+                              <span className="inline-flex items-center gap-1.5 text-red-600">
+                                <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                                ปรับปรุง {stat.maint}
+                              </span>
+                            )}
+                          </div>
+                          <i className="fa-solid fa-arrow-right text-[10px] text-slate-300 group-hover:text-slate-500 transition-colors" />
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
               </div>
             )}
-          </div>
+          </section>
+        ) : (
+          <section>
+            <div className="w-full profile-card p-6 space-y-4">
+              <h2 className="text-[18px] font-extrabold text-[#1e293b]">ข้อมูลบัญชีผู้ดูแลระบบ</h2>
+              <dl className="space-y-3 text-[14px]">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-1 sm:gap-4">
+                  <dt className="text-[13px] text-[#64748b]">เบอร์โทรศัพท์</dt>
+                  <dd className="sm:col-span-3 text-[#1e293b] font-medium">{displayTel || "-"}</dd>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-1 sm:gap-4">
+                  <dt className="text-[13px] text-[#64748b]">ที่อยู่ / ฝ่ายงาน</dt>
+                  <dd className="sm:col-span-3 text-[#334155] whitespace-pre-line">
+                    {displayAddress || "-"}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </section>
+        )}
+      </div>
 
-          {isEditing && (
-            <div className="mt-6 flex gap-3">
-              <button 
-                onClick={handleSave}
+      {/* Minimal Edit Profile Modal */}
+      {isEditModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => !isSaving && setIsEditModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden max-h-[90vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+              <h2 className="text-base font-semibold text-slate-900">ข้อมูลส่วนตัว</h2>
+              <button
+                type="button"
+                onClick={() => setIsEditModalOpen(false)}
                 disabled={isSaving}
-                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow-lg shadow-blue-200 transition-all disabled:opacity-50"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                aria-label="ปิดหน้าต่าง"
               >
-                {isSaving ? "กำลังบันทึก..." : "บันทึกการเปลี่ยนแปลง"}
-              </button>
-              <button 
-                onClick={() => {
-                  setIsEditing(false);
-                  setFormData({
-                    name: "",
-                    tel: "",
-                    address: displayAddress || "",
-                    New_password: ""
-                  });
-                }}
-                disabled={isSaving}
-                className="px-6 bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold py-3 rounded-xl transition-all disabled:opacity-50"
-              >
-                ยกเลิก
+                <i className="fa-solid fa-xmark" />
               </button>
             </div>
-          )}
-        </div>
 
-      </div>
+            {/* Modal Body */}
+            <div className="p-6 overflow-y-auto">
+              {modalError && (
+                <div className="mb-4 px-3 py-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2">
+                  <i className="fa-solid fa-circle-exclamation" />
+                  <span>{modalError}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleSaveModal} className="space-y-4">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-sm font-medium text-slate-600">ชื่อ-นามสกุล</label>
+                  <input
+                    type="text"
+                    required
+                    className="w-full px-3.5 py-2.5 bg-slate-50/70 border border-slate-200 rounded-lg text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-slate-400 focus:outline-none transition-colors"
+                    value={profileForm.name}
+                    onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
+                    placeholder="กรอกชื่อ-นามสกุล"
+                  />
+                </div>
+
+                {/* Password Row right below Name */}
+                {!isEditingPassword ? (
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-sm font-medium text-slate-600">รหัสผ่าน</label>
+                    <div className="w-full px-3.5 py-2.5 bg-slate-50/70 border border-slate-200 rounded-lg text-sm text-slate-900 flex items-center justify-between gap-3">
+                      <span className="font-mono text-slate-600 tracking-wider select-none">••••••••••••</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModalError("");
+                          setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+                          setShowPwd({ current: false, next: false, confirm: false });
+                          setIsEditingPassword(true);
+                        }}
+                        className="px-3 py-1 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-100 hover:border-slate-300 transition-colors cursor-pointer shrink-0"
+                      >
+                        แก้ไข
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3 bg-slate-50/70 border border-slate-200 rounded-lg p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-semibold text-slate-800">เปลี่ยนรหัสผ่าน</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModalError("");
+                          setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+                          setIsEditingPassword(false);
+                        }}
+                        className="text-xs text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        ยกเลิก
+                      </button>
+                    </div>
+
+                    <PasswordField
+                      label="รหัสผ่านเดิม"
+                      value={passwordForm.currentPassword}
+                      placeholder="กรอกรหัสผ่านปัจจุบัน"
+                      show={showPwd.current}
+                      onToggleShow={() => setShowPwd((p) => ({ ...p, current: !p.current }))}
+                      onChange={(val) => {
+                        setModalError("");
+                        setPasswordForm((f) => ({ ...f, currentPassword: val }));
+                      }}
+                    />
+                    <PasswordField
+                      label="รหัสผ่านใหม่ (อย่างน้อย 6 ตัวอักษร)"
+                      value={passwordForm.newPassword}
+                      placeholder="กรอกรหัสผ่านใหม่"
+                      show={showPwd.next}
+                      onToggleShow={() => setShowPwd((p) => ({ ...p, next: !p.next }))}
+                      onChange={(val) => {
+                        setModalError("");
+                        setPasswordForm((f) => ({ ...f, newPassword: val }));
+                      }}
+                    />
+                    <PasswordField
+                      label="ยืนยันรหัสผ่านใหม่"
+                      value={passwordForm.confirmPassword}
+                      placeholder="กรอกรหัสผ่านใหม่อีกครั้ง"
+                      show={showPwd.confirm}
+                      onToggleShow={() => setShowPwd((p) => ({ ...p, confirm: !p.confirm }))}
+                      onChange={(val) => {
+                        setModalError("");
+                        setPasswordForm((f) => ({ ...f, confirmPassword: val }));
+                      }}
+                    />
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-sm font-medium text-slate-600">เบอร์โทรศัพท์</label>
+                  <input
+                    type="text"
+                    className="w-full px-3.5 py-2.5 bg-slate-50/70 border border-slate-200 rounded-lg text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-slate-400 focus:outline-none transition-colors"
+                    value={profileForm.tel}
+                    onChange={(e) => setProfileForm({ ...profileForm, tel: e.target.value })}
+                    placeholder="08X-XXX-XXXX"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-sm font-medium text-slate-600">ที่อยู่ / ข้อมูลเพิ่มเติม</label>
+                  <textarea
+                    rows={3}
+                    className="w-full px-3.5 py-2.5 bg-slate-50/70 border border-slate-200 rounded-lg text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-slate-400 focus:outline-none transition-colors resize-none"
+                    value={profileForm.address}
+                    onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
+                    placeholder="ระบุที่อยู่หรือข้อมูลติดต่อเพิ่มเติม"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => setIsEditModalOpen(false)}
+                    className="px-4 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSaving}
+                    className="px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-2"
+                  >
+                    {isSaving ? <LoadingSpinner size="sm" light label="กำลังบันทึก..." /> : "บันทึกข้อมูล"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

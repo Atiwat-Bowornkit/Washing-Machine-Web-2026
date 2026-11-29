@@ -1,6 +1,12 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 
 const firebaseConfig = {
@@ -20,10 +26,27 @@ const secondaryApp = !getApps().find(a => a.name === 'secondary')
   ? initializeApp(firebaseConfig, 'secondary') 
   : getApp('secondary');
 
+function createFirestoreClient(): Firestore {
+  if (typeof window === "undefined") {
+    return getFirestore(app);
+  }
+  try {
+    // เปิด Firestore Persistent Cache (IndexedDB) แบบรองรับหลายแท็บ เพื่อให้ข้อมูลแคชข้ามการรีเฟรชหน้าได้
+    return initializeFirestore(app, {
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+    });
+  } catch {
+    // Fallback กรณี Next.js HMR เรียกซ้ำหลัง Firestore ถูกเริ่มไปแล้ว หรือเบราว์เซอร์ปิดกั้น IndexedDB
+    return getFirestore(app);
+  }
+}
+
 // สร้าง Instance ของบริการต่างๆ ที่ต้องการใช้
 const auth = getAuth(app);
 const secondaryAuth = getAuth(secondaryApp);
-const db = getFirestore(app);
+const db = createFirestoreClient();
 const storage = getStorage(app);
 
 export { app, auth, db, secondaryAuth, storage };

@@ -23,6 +23,16 @@ button, input, select, textarea, optgroup {
   font-family: inherit;
 }
 
+/* Unified Page Title across all pages */
+.page-title {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+  margin: 0;
+}
+
 /* Status Pill Global */
 .status-pill {
   display: inline-flex;
@@ -57,5 +67,43 @@ button, input, select, textarea, optgroup {
   background-color: #f1f5f9;
   color: #475569;
   border: 1px solid #e2e8f0;
+}
+
+/* Pure CSS Spinner (does not depend on external Font Awesome CDN) */
+@keyframes app-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.app-spinner {
+  display: inline-block;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  border-style: solid;
+  border-color: #dbeafe;
+  border-top-color: #3b82f6;
+  animation: app-spin 0.75s linear infinite;
+  will-change: transform;
+}
+
+.app-spinner-lg {
+  width: 36px;
+  height: 36px;
+  border-width: 3.5px;
+}
+
+.app-spinner-sm {
+  width: 16px;
+  height: 16px;
+  border-width: 2.5px;
+}
+
+.app-spinner-light {
+  border-color: rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
 }
 

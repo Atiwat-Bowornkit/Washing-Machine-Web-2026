@@ -7,6 +7,7 @@ import { adminCreateAccount } from '@/services/auth';
 import { db } from '@/lib/firebase';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { useAuth } from '@/services/AuthContext';
+import LoadingSpinner from '@/components/LoadingSpinner';
 import '@/components/styles/register.css';
 
 export default function AdminRegisterAdminPage() {
@@ -118,8 +119,8 @@ export default function AdminRegisterAdminPage() {
           <p style={{ color: '#64748b', marginBottom: '24px' }}>
             หน้านี้สงวนไว้สำหรับผู้ดูแลระบบในการลงทะเบียนเปิดบัญชี Admin ใหม่
           </p>
-          <Link href="/admin/login" className="btn-primary" style={{ textDecoration: 'none', backgroundColor: '#8b5cf6' }}>
-            เข้าสู่ระบบ Admin
+          <Link href="/login" className="btn-primary" style={{ textDecoration: 'none', backgroundColor: '#8b5cf6' }}>
+            เข้าสู่ระบบ
           </Link>
         </div>
       </div>
@@ -292,10 +293,7 @@ export default function AdminRegisterAdminPage() {
               className="btn-primary admin-btn"
             >
               {loading ? (
-                <>
-                  <i className="fa-solid fa-spinner fa-spin"></i>
-                  <span>กำลังสร้างบัญชี...</span>
-                </>
+                <LoadingSpinner size="sm" light label="กำลังสร้างบัญชี..." />
               ) : (
                 <>
                   <i className="fa-solid fa-user-shield"></i>

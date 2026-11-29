@@ -1,11 +1,11 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { auth, db } from '@/lib/firebase';
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { auth } from '@/lib/firebase';
 import { useRouter, usePathname } from 'next/navigation';
 import { OwnerData, AdminData } from '@/types/database';
+import { clearAuthCookies, logoutUser, resolveUserRole, ResolvedUserRole, setAuthCookies } from '@/services/auth';
 
 interface AuthContextType {
   user: User | null;
@@ -16,6 +16,7 @@ interface AuthContextType {
   isOwner: boolean;
   isLoggingOut: boolean;
   logout: () => Promise<void>;
+  syncAuthSession: (firebaseUser: User, resolved: ResolvedUserRole) => void;
 }
 
 const AuthContext = createContext<AuthContextType>({ 
@@ -26,7 +27,8 @@ const AuthContext = createContext<AuthContextType>({
   isAdmin: false,
   isOwner: false,
   isLoggingOut: false,
-  logout: async () => {}
+  logout: async () => {},
+  syncAuthSession: () => {},
 });
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
@@ -35,8 +37,28 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [adminData, setAdminData] = useState<AdminData | null>(null);
   const [loading, setLoading] = useState(true);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const syncedUidRef = useRef<string | null>(null);
   const router = useRouter();
   const pathname = usePathname();
+
+  const syncAuthSession = useCallback((firebaseUser: User, resolved: ResolvedUserRole) => {
+    syncedUidRef.current = firebaseUser.uid;
+    setUser(firebaseUser);
+    if (resolved.role === 'admin') {
+      setAdminData(resolved.adminData);
+      setOwnerData(null);
+      setAuthCookies('admin');
+    } else if (resolved.role === 'owner') {
+      setOwnerData(resolved.ownerData);
+      setAdminData(null);
+      setAuthCookies('owner');
+    } else {
+      setOwnerData(null);
+      setAdminData(null);
+      clearAuthCookies();
+    }
+    setLoading(false);
+  }, []);
 
   const logout = async () => {
     const confirmLogout = window.confirm("คุณต้องการออกจากระบบใช่หรือไม่?");
@@ -45,19 +67,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     try {
       // 1. เข้าสู่สถานะโหลดทันที (แสดงหน้าจอโหลด "กำลังโหลด..." หน้าเดียวกับตอนเข้าสู่ระบบ)
       setIsLoggingOut(true);
-
-      const targetLogin = adminData ? '/admin/login' : '/login';
+      syncedUidRef.current = null;
 
       // 2. เคลียร์ Cookies ทันที
-      document.cookie = "isLoggedIn=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
-      document.cookie = "userRole=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
+      clearAuthCookies();
 
       // 3. เรียก Logout ใน Firebase
-      const { logoutUser } = await import('@/services/auth');
       await logoutUser();
 
       // 4. นำทางไปยังหน้า Login ทันทีแบบ SPA ไม่กระพริบ
-      router.replace(targetLogin);
+      router.replace('/login');
     } catch (error) {
       setIsLoggingOut(false);
       console.error("Logout Error:", error);
@@ -66,7 +85,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   useEffect(() => {
-    const publicPaths = ['/login', '/forget-password', '/admin/login'];
+    const publicPaths = ['/login', '/forget-password'];
     if (publicPaths.includes(pathname) && isLoggingOut) {
       setIsLoggingOut(false);
     }
@@ -74,50 +93,41 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      setLoading(true);
       if (firebaseUser) {
+        if (syncedUidRef.current === firebaseUser.uid) {
+          return;
+        }
+        setLoading(true);
         setUser(firebaseUser);
-        const userEmail = firebaseUser.email?.trim();
-        
-        // Set a simple cookie for middleware to know the user is authenticated
-        document.cookie = `isLoggedIn=true; path=/; max-age=${60 * 60 * 24 * 7}`; // 1 week
+        const userEmail = firebaseUser.email?.trim() || '';
 
         try {
-          // 1. Check if Owner
-          const qOwner = query(collection(db, "OWNER"), where("Owner_email", "==", userEmail));
-          const ownerSnap = await getDocs(qOwner);
-          
-          if (!ownerSnap.empty) {
-            const docSnap = ownerSnap.docs[0];
-            const data = { id: docSnap.id, ...docSnap.data() } as OwnerData;
-            setOwnerData(data);
+          const resolved = await resolveUserRole(userEmail, firebaseUser.uid);
+          if (resolved.role === 'admin') {
+            setAdminData(resolved.adminData);
+            setOwnerData(null);
+            setAuthCookies('admin');
+          } else if (resolved.role === 'owner') {
+            setOwnerData(resolved.ownerData);
             setAdminData(null);
-            document.cookie = `userRole=owner; path=/; max-age=${60 * 60 * 24 * 7}`;
+            setAuthCookies('owner');
           } else {
             setOwnerData(null);
-            // 2. Check if Admin
-            const qAdmin = query(collection(db, "ADMIN"), where("Admin_email", "==", userEmail));
-            const adminSnap = await getDocs(qAdmin);
-            if (!adminSnap.empty) {
-              const docSnap = adminSnap.docs[0];
-              const data = { id: docSnap.id, ...docSnap.data() } as AdminData;
-              setAdminData(data);
-              document.cookie = `userRole=admin; path=/; max-age=${60 * 60 * 24 * 7}`;
-            } else {
-              setAdminData(null);
-              document.cookie = `userRole=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;`;
-            }
+            setAdminData(null);
+            clearAuthCookies();
           }
         } catch (error) {
           console.error("Error fetching user role data:", error);
+          setOwnerData(null);
+          setAdminData(null);
+          clearAuthCookies();
         }
       } else {
+        syncedUidRef.current = null;
         setUser(null);
         setOwnerData(null);
         setAdminData(null);
-        // Clear all session cookies
-        document.cookie = "isLoggedIn=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
-        document.cookie = "userRole=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
+        clearAuthCookies();
         console.log("Auth session cleared");
       }
       setLoading(false);
@@ -129,24 +139,29 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     if (loading || isLoggingOut) return;
 
-    const publicPaths = ['/login', '/forget-password', '/admin/login'];
+    const publicPaths = ['/login', '/forget-password'];
     const isPublicPage = publicPaths.includes(pathname);
     const isAdminPath = pathname.startsWith('/admin');
 
     if (!user) {
       if (!isPublicPage) {
-        router.replace(isAdminPath ? '/admin/login' : '/login');
+        router.replace('/login');
       }
     } else {
       if (isPublicPage) {
+        if (syncedUidRef.current === user.uid) {
+          return;
+        }
         if (adminData) {
           router.replace('/admin/dashboard');
         } else if (ownerData) {
           router.replace('/dashboard');
         }
+      } else if (!adminData && !ownerData) {
+        router.replace('/login');
       } else if (isAdminPath && !adminData) {
         router.replace('/dashboard');
-      } else if (!isAdminPath && adminData && pathname !== '/profile' && pathname !== '/admin/login') {
+      } else if (!isAdminPath && adminData && pathname !== '/profile') {
         router.replace('/admin/dashboard');
       }
     }
@@ -156,7 +171,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const isOwner = !!ownerData;
 
   return (
-    <AuthContext.Provider value={{ user, ownerData, adminData, loading, isAdmin, isOwner, isLoggingOut, logout }}>
+    <AuthContext.Provider value={{ user, ownerData, adminData, loading, isAdmin, isOwner, isLoggingOut, logout, syncAuthSession }}>
       {children}
     </AuthContext.Provider>
   );

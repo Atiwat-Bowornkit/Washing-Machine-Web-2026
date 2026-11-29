@@ -222,7 +222,7 @@ export default function ManageOwnersPage() {
                 </div>
               </div>
 
-              <div className="modal-footer" style={{ marginTop: '24px', display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+              <div className="modal-footer" style={{ marginTop: '24px', display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: '12px' }}>
                 <button type="button" className="delete-btn-text" onClick={() => { setIsModalOpen(false); setEditingOwner(null); }}>ยกเลิก</button>
                 <button 
                   type="submit" disabled={isSubmitting}

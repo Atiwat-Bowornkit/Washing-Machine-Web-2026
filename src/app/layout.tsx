@@ -3,6 +3,7 @@ import { Sarabun } from "next/font/google";
 import "./globals.css";
 import NavbarLayoutWrapper from "@/components/navbar_layout_wrapper"; 
 import { AuthProvider } from "@/services/AuthContext";
+import { OwnerDataProvider } from "@/services/OwnerDataContext";
 
 const sarabun = Sarabun({
   weight: ["300", "400", "500", "600", "700"],
@@ -35,9 +36,11 @@ export default function RootLayout({
       </head>
       <body className={`${sarabun.className} min-h-full flex flex-col`} suppressHydrationWarning>
         <AuthProvider>
-          <NavbarLayoutWrapper>
-            {children}
-          </NavbarLayoutWrapper>
+          <OwnerDataProvider>
+            <NavbarLayoutWrapper>
+              {children}
+            </NavbarLayoutWrapper>
+          </OwnerDataProvider>
         </AuthProvider>
       </body>
     </html>
