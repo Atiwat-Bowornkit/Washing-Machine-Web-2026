@@ -9,6 +9,8 @@ import {
     updatePassword,
     EmailAuthProvider,
     reauthenticateWithCredential,
+    browserSessionPersistence,
+    setPersistence,
     User,
     UserCredential,
     updateProfile} from 'firebase/auth';
@@ -162,6 +164,7 @@ export const adminCreateAccount = async (email: string, password: string, name: 
 
 export const loginUser = async (email: string, password: string): Promise<User> => {
     try {
+        await setPersistence(auth, browserSessionPersistence);
         const userCredential: UserCredential = await signInWithEmailAndPassword(auth, email, password);
         return userCredential.user;
     } catch (error) {

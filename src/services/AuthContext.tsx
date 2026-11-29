@@ -5,7 +5,7 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 import { useRouter, usePathname } from 'next/navigation';
 import { OwnerData, AdminData } from '@/types/database';
-import { clearAuthCookies, logoutUser, resolveUserRole, ResolvedUserRole, setAuthCookies } from '@/services/auth';
+import { clearAuthCookies, logoutUser, resolveUserRole, ResolvedUserRole } from '@/services/auth';
 
 interface AuthContextType {
   user: User | null;
@@ -47,16 +47,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     if (resolved.role === 'admin') {
       setAdminData(resolved.adminData);
       setOwnerData(null);
-      setAuthCookies('admin');
     } else if (resolved.role === 'owner') {
       setOwnerData(resolved.ownerData);
       setAdminData(null);
-      setAuthCookies('owner');
     } else {
       setOwnerData(null);
       setAdminData(null);
-      clearAuthCookies();
     }
+    clearAuthCookies();
     setLoading(false);
   }, []);
 
@@ -106,22 +104,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           if (resolved.role === 'admin') {
             setAdminData(resolved.adminData);
             setOwnerData(null);
-            setAuthCookies('admin');
           } else if (resolved.role === 'owner') {
             setOwnerData(resolved.ownerData);
             setAdminData(null);
-            setAuthCookies('owner');
           } else {
             setOwnerData(null);
             setAdminData(null);
-            clearAuthCookies();
           }
         } catch (error) {
           console.error("Error fetching user role data:", error);
           setOwnerData(null);
           setAdminData(null);
-          clearAuthCookies();
         }
+        clearAuthCookies();
       } else {
         syncedUidRef.current = null;
         setUser(null);

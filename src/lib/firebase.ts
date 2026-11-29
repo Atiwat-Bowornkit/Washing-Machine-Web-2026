@@ -1,5 +1,11 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import {
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
+  getAuth,
+  initializeAuth,
+  type Auth,
+} from "firebase/auth";
 import {
   getFirestore,
   initializeFirestore,
@@ -43,8 +49,23 @@ function createFirestoreClient(): Firestore {
   }
 }
 
+function createAuthClient(): Auth {
+  if (typeof window === "undefined") {
+    return getAuth(app);
+  }
+  try {
+    // เก็บ session แยกรายแท็บด้วย sessionStorage (เปิด/ก๊อปปี้ลิงก์ไปแท็บอื่นต้องล็อกอินใหม่)
+    return initializeAuth(app, {
+      persistence: browserSessionPersistence,
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    return getAuth(app);
+  }
+}
+
 // สร้าง Instance ของบริการต่างๆ ที่ต้องการใช้
-const auth = getAuth(app);
+const auth = createAuthClient();
 const secondaryAuth = getAuth(secondaryApp);
 const db = createFirestoreClient();
 const storage = getStorage(app);
