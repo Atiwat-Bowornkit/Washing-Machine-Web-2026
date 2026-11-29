@@ -1,56 +1,65 @@
 'use client';
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { loginUser, logoutUser } from "@/services/auth";
-import { db } from "@/lib/firebase";
-import { collection, query, where, getDocs } from "firebase/firestore";
+import { loginUser, logoutUser, resolveUserRole } from "@/services/auth";
 import { useAuth } from "@/services/AuthContext";
+import LoadingSpinner from "@/components/LoadingSpinner";
 import "@/components/styles/login.css";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { user, ownerData, adminData, loading: authLoading } = useAuth();
+  const { user, ownerData, adminData, loading: authLoading, syncAuthSession } = useAuth();
 
   const [ email, setEmail ] = useState('');
   const [ password, setPassword ] = useState('');
   const [ error, setError ] = useState('');
   const [ loading, setLoading ] = useState(false);
+  const hasNavigatedRef = useRef(false);
 
-  // ถ้าล็อกอินอยู่แล้ว ให้เด้งไป Dashboard ทันทีโดยไม่แสดงฟอร์มซ้ำ
+  // ถ้าล็อกอินอยู่แล้ว ให้เด้งไป Dashboard ตามสิทธิ์ทันทีโดยไม่แสดงฟอร์มซ้ำ
   useEffect(() => {
-    if (authLoading) return;
+    if (authLoading || loading || hasNavigatedRef.current) return;
     if (user) {
       if (adminData) {
+        hasNavigatedRef.current = true;
         router.replace('/admin/dashboard');
       } else if (ownerData) {
+        hasNavigatedRef.current = true;
         router.replace('/dashboard');
       }
     }
-  }, [user, ownerData, adminData, authLoading, router]);
+  }, [user, ownerData, adminData, authLoading, loading, router]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
 
-    try {
-      // 1. ล็อกอินเข้า Firebase
-      await loginUser(email.trim(), password.trim());
-      
-      // 2. ตรวจสอบทันทีว่าอีเมลนี้อยู่ในคอลเลกชัน OWNER หรือไม่
-      const q = query(collection(db, "OWNER"), where("Owner_email", "==", email.trim()));
-      const ownerSnap = await getDocs(q);
+    const trimmedEmail = email.trim();
+    const trimmedPassword = password.trim();
 
-      if (ownerSnap.empty) {
-        // ถ้าไม่ใช่ Owner ให้ Logout ทันที
-        await logoutUser();
-        setError('บัญชีนี้ไม่มีสิทธิ์เข้าถึงระบบเจ้าของหอพัก');
-        setLoading(false);
-      } else {
-        // เข้าสู่ระบบสำเร็จ: นำทางไปยัง Dashboard ทันที และค้าง loading ไว้เพื่อความสมูท
+    try {
+      // 1. ยืนยันตัวตน (Authentication) ผ่าน Firebase
+      const firebaseUser = await loginUser(trimmedEmail, trimmedPassword);
+
+      // 2. ตรวจสอบสิทธิ์ (Authorization) ว่าบัญชีนี้อยู่ในกลุ่ม Admin หรือ Owner
+      const resolved = await resolveUserRole(trimmedEmail, firebaseUser.uid);
+
+      if (resolved.role === 'admin') {
+        hasNavigatedRef.current = true;
+        syncAuthSession(firebaseUser, resolved);
+        router.replace('/admin/dashboard');
+      } else if (resolved.role === 'owner') {
+        hasNavigatedRef.current = true;
+        syncAuthSession(firebaseUser, resolved);
         router.replace('/dashboard');
+      } else {
+        // ถ้าไม่มีสิทธิ์ทั้ง Admin และ Owner ให้ Logout ทันที
+        await logoutUser();
+        setError('บัญชีนี้ไม่มีสิทธิ์เข้าถึงระบบ (สำหรับเจ้าของหอพักหรือผู้ดูแลระบบเท่านั้น)');
+        setLoading(false);
       }
     } catch (error) {
       console.error("Login Error Catch:", error);
@@ -70,14 +79,11 @@ export default function LoginPage() {
     }
   };
 
-  // แสดงหน้าโหลดหากตรวจพบว่ามี Session อยู่แล้ว เพื่อความเนียนตา
-  if (authLoading || (user && (ownerData || adminData))) {
+  // แสดงหน้าโหลดระหว่างตรวจสอบ session เริ่มต้นหรือเมื่อมีสิทธิ์พร้อม redirect
+  if ((authLoading && !loading) || (user && (ownerData || adminData))) {
     return (
-      <div className="login-wrapper" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-        <div style={{ textAlign: 'center', color: '#64748b' }}>
-          <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: '32px', color: '#3b82f6', marginBottom: '16px' }}></i>
-          <p style={{ fontSize: '15px', fontWeight: '500' }}>กำลังโหลด...</p>
-        </div>
+      <div className="login-wrapper" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', color: '#64748b', fontSize: '15px', fontWeight: '500' }}>
+        <LoadingSpinner label="กำลังโหลด..." />
       </div>
     );
   }
@@ -86,7 +92,10 @@ export default function LoginPage() {
     return (
     <div className="login-wrapper">
       <div className="login-box">
-        <h1 className="login-head">เข้าสู่ระบบ</h1>
+        <h1 className="login-head" style={{ marginBottom: '8px' }}>เข้าสู่ระบบ</h1>
+        <p style={{ textAlign: 'center', color: '#64748b', fontSize: '14px', marginBottom: '28px' }}>
+          สำหรับเจ้าของหอพัก และผู้ดูแลระบบ
+        </p>
 
         {error && (
           <div className="error">{error}</div>
@@ -95,7 +104,7 @@ export default function LoginPage() {
         <form className="login-form" onSubmit={handleLogin}>
           <input 
             type="email"
-            placeholder="EMAIL"
+            placeholder="อีเมล"
             required
             className="login-input"
             value={email}
@@ -104,7 +113,7 @@ export default function LoginPage() {
 
           <input 
             type="password"
-            placeholder="PASSWORD"
+            placeholder="รหัสผ่าน"
             required
             className="login-input"
             value={password}
@@ -115,17 +124,10 @@ export default function LoginPage() {
             <Link href="/forget-password" >ลืมรหัสผ่าน?</Link>
           </div>
 
-          <button type="submit"  disabled={loading} className="login-button">
-            {loading ? 'กำลังโหลด...' : 'เข้าสู่ระบบ'}
+          <button type="submit" disabled={loading} className="login-button" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+            {loading ? <LoadingSpinner size="sm" light label="กำลังโหลด..." /> : 'เข้าสู่ระบบ'}
           </button>
         </form>
-
-        <div style={{ marginTop: '24px', textAlign: 'center', borderTop: '1px solid #eee', paddingTop: '16px' }}>
-          <Link href="/admin/login" style={{ color: '#8b5cf6', fontSize: '14px', fontWeight: '600', textDecoration: 'none' }}>
-            <i className="fa-solid fa-lock-open" style={{ marginRight: '6px' }}></i>
-            เข้าสู่ระบบสำหรับผู้ดูแลระบบ (Admin)
-          </Link>
-        </div>
       </div>
     </div>
     );

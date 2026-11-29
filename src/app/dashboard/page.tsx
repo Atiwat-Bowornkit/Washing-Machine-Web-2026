@@ -5,11 +5,10 @@ import '@/components/styles/dashboard.css';
 import '@/components/styles/washer_info.css';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 
-import { collection, onSnapshot, query, where, getDocs, doc, updateDoc, documentId } from 'firebase/firestore';
+import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { useAuth } from '@/services/AuthContext';
-import { WasherData, ReportData, UsageHistoryData, parseWasherStatus, parseReportStatus, formatWasherStatusLabel } from '@/types/database';
-import { fetchOwnerDormitoryIds, fetchWasherTypesMap } from '@/lib/dormitoryUtils';
+import { useOwnerData } from '@/services/OwnerDataContext';
+import { WasherData, UsageHistoryData, parseWasherStatus, parseReportStatus, formatWasherStatusLabel } from '@/types/database';
 
 type AnalyticsPeriod = 'today' | '7days' | 'month' | 'year' | 'custom';
 
@@ -48,13 +47,14 @@ const getUsageWater = (item: UsageHistoryData): number => {
 };
 
 export default function DashboardPage() {
-  const { ownerData } = useAuth();
-  const [washers, setWashers] = useState<WasherData[]>([]); 
-  const [pendingReports, setPendingReports] = useState(0);
-  const [allReports, setAllReports] = useState<ReportData[]>([]);
-  const [usageHistory, setUsageHistory] = useState<UsageHistoryData[]>([]);
-  const [brokenWasherIds, setBrokenWasherIds] = useState<Set<string>>(new Set());
-  const [dormNames, setDormNames] = useState<Map<string, string>>(new Map());
+  const {
+    washers,
+    pendingReportCount: pendingReports,
+    reports: allReports,
+    usageHistory,
+    brokenWasherIds,
+    dormNames,
+  } = useOwnerData();
   const [selectedWasher, setSelectedWasher] = useState<WasherData | null>(null);
   const [selectedDormFilter, setSelectedDormFilter] = useState('');
   const [selectedWasherFilter, setSelectedWasherFilter] = useState('');
@@ -65,162 +65,6 @@ export default function DashboardPage() {
   useEffect(() => {
     setSelectedWasherFilter('');
   }, [selectedDormFilter]);
-
-  useEffect(() => {
-    if (!ownerData?.id) return;
-
-    let unsubscribeWashersCleanup: () => void;
-    let unsubscribeReportsCleanup: () => void;
-    let unsubscribeUsageCleanup: () => void;
-
-    const fetchData = async () => {
-      try {
-        // 1. ดึง Dormitory IDs ทั้งจาก OWNER_SHIP และ DORMITORY (Owner_ID)
-        const dormIds = await fetchOwnerDormitoryIds(ownerData.id);
-
-        if (dormIds.length === 0) {
-          setWashers([]);
-          setPendingReports(0);
-          setAllReports([]);
-          setUsageHistory([]);
-          return;
-        }
-
-        // ดึงชื่อหอพัก
-        const namesMap = new Map<string, string>();
-        for (let i = 0; i < dormIds.length; i += 30) {
-          const chunk = dormIds.slice(i, i + 30);
-          const dormsSnap = await getDocs(query(collection(db, 'DORMITORY'), where(documentId(), 'in', chunk)));
-          dormsSnap.forEach(d => namesMap.set(d.id, d.data().Dormitory_name));
-        }
-        setDormNames(namesMap);
-
-        // ดึงข้อมูล WASHER_TYPE เพื่อหา Default_price และ Type_name
-        const washerTypeMap = await fetchWasherTypesMap();
-
-        // 2. Fetch Washers
-        const dormChunks = [];
-        for (let i = 0; i < dormIds.length; i += 30) {
-          dormChunks.push(dormIds.slice(i, i + 30));
-        }
-
-        const washerList: WasherData[] = [];
-
-        for (const chunk of dormChunks) {
-          const washersSnapshot = await getDocs(query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', chunk)));
-          washersSnapshot.forEach(d => {
-            const data = d.data() as WasherData;
-            const typeInfo = data.Washer_type_ID ? washerTypeMap.get(data.Washer_type_ID) : null;
-            const effectiveType = typeInfo?.Type_name || data.Washer_type || 'ฝาหน้า';
-            const effectivePrice = typeInfo?.Default_price ?? data.Washer_price ?? 30;
-
-            washerList.push({
-              ...data,
-              id: d.id,
-              Washer_type: effectiveType,
-              Washer_price: effectivePrice,
-            });
-          });
-        }
-        
-        washerList.sort((a, b) => String(a.Washer_name || "").localeCompare(String(b.Washer_name || "")));
-        setWashers(washerList);
-
-        // Subscribe to washers for real-time status updates
-        const unsubWashersList: (() => void)[] = [];
-        dormChunks.forEach(chunk => {
-          const unsub = onSnapshot(query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', chunk)), (snapshot) => {
-            const updatedList: WasherData[] = [];
-            snapshot.forEach((d) => {
-              const data = d.data() as WasherData;
-              const typeInfo = data.Washer_type_ID ? washerTypeMap.get(data.Washer_type_ID) : null;
-              const effectiveType = typeInfo?.Type_name || data.Washer_type || 'ฝาหน้า';
-              const effectivePrice = typeInfo?.Default_price ?? data.Washer_price ?? 30;
-
-              updatedList.push({
-                ...data,
-                id: d.id,
-                Washer_type: effectiveType,
-                Washer_price: effectivePrice,
-              });
-            });
-            updatedList.sort((a, b) => String(a.Washer_name || "").localeCompare(String(b.Washer_name || "")));
-            setWashers(updatedList);
-          });
-          unsubWashersList.push(unsub);
-        });
-        unsubscribeWashersCleanup = () => unsubWashersList.forEach(u => u());
-
-        // Setup Reports Listeners for each dorm chunk
-        const unsubscribeReportsList: (() => void)[] = [];
-        const reportsByChunk = new Map<number, ReportData[]>();
-
-        dormChunks.forEach((chunk, index) => {
-          // ดึงรายการรายงานปัญหาของหอพักนี้
-          const reportQ = query(
-            collection(db, 'REPORT'), 
-            where('Dormitory_ID', 'in', chunk)
-          );
-
-          const unsub = onSnapshot(reportQ, (snapshot) => {
-            const chunkReports = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as ReportData));
-            reportsByChunk.set(index, chunkReports);
-
-            const allCombinedReports = Array.from(reportsByChunk.values()).flat();
-            setAllReports(allCombinedReports);
-
-            const pendingOnly = allCombinedReports.filter(d => parseReportStatus(d.Report_status) === 'pending');
-            setPendingReports(pendingOnly.length);
-
-            const ids = new Set<string>();
-            pendingOnly.forEach(data => {
-              if (data.Washer_ID) ids.add(data.Washer_ID);
-            });
-            setBrokenWasherIds(ids);
-          });
-          unsubscribeReportsList.push(unsub);
-        });
-
-        unsubscribeReportsCleanup = () => unsubscribeReportsList.forEach(unsub => unsub());
-
-        // Setup USAGE_HISTORY Listeners for owner's washers
-        const washerIds = washerList.map(w => w.id);
-        if (washerIds.length > 0) {
-          const washerChunks: string[][] = [];
-          for (let i = 0; i < washerIds.length; i += 30) {
-            washerChunks.push(washerIds.slice(i, i + 30));
-          }
-
-          const unsubUsageList: (() => void)[] = [];
-          const usageByChunk = new Map<number, UsageHistoryData[]>();
-
-          washerChunks.forEach((chunk, index) => {
-            const usageQ = query(collection(db, 'USAGE_HISTORY'), where('Washer_ID', 'in', chunk));
-            const unsub = onSnapshot(usageQ, (snapshot) => {
-              const chunkUsages = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as UsageHistoryData));
-              usageByChunk.set(index, chunkUsages);
-              const combined = Array.from(usageByChunk.values()).flat();
-              setUsageHistory(combined);
-            });
-            unsubUsageList.push(unsub);
-          });
-
-          unsubscribeUsageCleanup = () => unsubUsageList.forEach(u => u());
-        }
-
-      } catch (error) {
-        console.error("Error fetching dashboard data:", error);
-      }
-    };
-
-    fetchData();
-
-    return () => {
-      if (unsubscribeWashersCleanup) unsubscribeWashersCleanup();
-      if (unsubscribeReportsCleanup) unsubscribeReportsCleanup();
-      if (unsubscribeUsageCleanup) unsubscribeUsageCleanup();
-    };
-  }, [ownerData?.id]);
 
   useEffect(() => {
     if (selectedWasher) {
@@ -279,16 +123,19 @@ export default function DashboardPage() {
     ).length,
   }), [brokenWasherIds, visibleWashers]);
 
+  const washerDormMap = useMemo(() => {
+    const map = new Map<string, string>();
+    washers.forEach(w => map.set(w.id, w.Dormitory_ID));
+    return map;
+  }, [washers]);
+
   const scopedUsages = useMemo(() => {
     return usageHistory.filter(item => {
       if (selectedWasherFilter && item.Washer_ID !== selectedWasherFilter) return false;
-      if (selectedDormFilter) {
-        const washer = washers.find(w => w.id === item.Washer_ID);
-        if (!washer || washer.Dormitory_ID !== selectedDormFilter) return false;
-      }
+      if (selectedDormFilter && washerDormMap.get(item.Washer_ID) !== selectedDormFilter) return false;
       return true;
     });
-  }, [usageHistory, selectedWasherFilter, selectedDormFilter, washers]);
+  }, [usageHistory, selectedWasherFilter, selectedDormFilter, washerDormMap]);
 
   const analyticsTrendData = useMemo(() => {
     const now = new Date();
@@ -501,14 +348,16 @@ export default function DashboardPage() {
   }, [scopedUsages]);
 
   const washerRevenueData = useMemo(() => {
-    return visibleWashers.map(washer => {
-      const washerUsages = scopedUsages.filter(u => u.Washer_ID === washer.id);
-      const rev = washerUsages.reduce((sum, u) => sum + (Number(u.UsageHistory_price) || 0), 0);
-      return {
-        name: washer.Washer_name || 'เครื่องซักผ้า',
-        revenue: rev,
-      };
+    const revenueByWasher = new Map<string, number>();
+    scopedUsages.forEach(u => {
+      const prev = revenueByWasher.get(u.Washer_ID) || 0;
+      revenueByWasher.set(u.Washer_ID, prev + (Number(u.UsageHistory_price) || 0));
     });
+
+    return visibleWashers.map(washer => ({
+      name: washer.Washer_name || 'เครื่องซักผ้า',
+      revenue: revenueByWasher.get(washer.id) || 0,
+    }));
   }, [visibleWashers, scopedUsages]);
 
   const selectedDormName = selectedDormFilter ? dormNames.get(selectedDormFilter) : '';
@@ -529,9 +378,7 @@ export default function DashboardPage() {
     <div className="dashboard-wrapper owner-dashboard">
       <section className="analytics-heading">
         <div>
-          <span className="analytics-eyebrow">WASHING MACHINE ANALYTICS</span>
           <h1>ภาพรวมการใช้บริการ</h1>
-          <p>ติดตามรายได้ จำนวนการใช้งาน การใช้ไฟฟ้า และสถานะเครื่องในหน้าเดียว</p>
         </div>
       </section>
 
@@ -691,7 +538,7 @@ export default function DashboardPage() {
                   contentStyle={{ borderRadius: '12px', border: '1px solid #dbeafe', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
                   formatter={value => [`฿${Number(value || 0).toLocaleString()}`, 'รายได้']}
                 />
-                <Line type="monotone" dataKey="revenue" stroke="#2563eb" strokeWidth={3} dot={{ r: 4, fill: '#ffffff', strokeWidth: 2 }} activeDot={{ r: 6 }} />
+                <Line type="monotone" dataKey="revenue" stroke="#2563eb" strokeWidth={3} dot={{ r: 4, fill: '#ffffff', strokeWidth: 2 }} activeDot={{ r: 6 }} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -716,7 +563,7 @@ export default function DashboardPage() {
                   contentStyle={{ borderRadius: '12px', border: '1px solid #d1fae5', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
                   formatter={value => [`${Number(value || 0).toLocaleString()} ครั้ง`, 'จำนวนการใช้งาน']}
                 />
-                <Line type="monotone" dataKey="usage" stroke="#10b981" strokeWidth={3} dot={{ r: 4, fill: '#ffffff', strokeWidth: 2 }} activeDot={{ r: 6 }} />
+                <Line type="monotone" dataKey="usage" stroke="#10b981" strokeWidth={3} dot={{ r: 4, fill: '#ffffff', strokeWidth: 2 }} activeDot={{ r: 6 }} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -848,7 +695,7 @@ export default function DashboardPage() {
                   contentStyle={{ borderRadius: '12px', border: '1px solid #fed7aa', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
                   formatter={value => [`${Number(value || 0).toLocaleString()} kWh`, 'การใช้ไฟฟ้า']}
                 />
-                <Bar dataKey="energy" fill="#f59e0b" radius={[8, 8, 0, 0]} maxBarSize={48} />
+                <Bar dataKey="energy" fill="#f59e0b" radius={[8, 8, 0, 0]} maxBarSize={48} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -880,7 +727,7 @@ export default function DashboardPage() {
                   contentStyle={{ borderRadius: '12px', border: '1px solid #bae6fd', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
                   formatter={value => [`${Number(value || 0).toLocaleString()} ลิตร`, 'การใช้น้ำ']}
                 />
-                <Bar dataKey="water" fill="#0284c7" radius={[8, 8, 0, 0]} maxBarSize={48} />
+                <Bar dataKey="water" fill="#0284c7" radius={[8, 8, 0, 0]} maxBarSize={48} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -906,7 +753,7 @@ export default function DashboardPage() {
                   contentStyle={{ borderRadius: '12px', border: '1px solid #d1fae5', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
                   formatter={value => [`${Number(value || 0).toLocaleString()} ครั้ง`, 'จำนวนการใช้งาน']}
                 />
-                <Bar dataKey="usage" fill="#10b981" radius={[8, 8, 0, 0]} maxBarSize={64} />
+                <Bar dataKey="usage" fill="#10b981" radius={[8, 8, 0, 0]} maxBarSize={64} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>

@@ -1,19 +1,29 @@
-import { collection, query, where, getDocs, GeoPoint } from 'firebase/firestore';
+import { collection, query, where, getDocs, GeoPoint, documentId } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { WasherTypeData } from '@/types/database';
+import { DormitoryData, WasherTypeData } from '@/types/database';
+
+export function chunkArray<T>(items: T[], size = 30): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
 
 /**
  * ดึงรายการ Dormitory ID ทั้งหมดที่เป็นของ Owner
- * โดยค้นหาจาก OWNER_SHIP ก่อน และเสริมด้วย DORMITORY (Owner_ID) เพื่อความเข้ากันได้
+ * โดยค้นหาจาก OWNER_SHIP และ DORMITORY (Owner_ID) พร้อมกัน
  */
 export async function fetchOwnerDormitoryIds(ownerId: string): Promise<string[]> {
   if (!ownerId) return [];
   const dormIds = new Set<string>();
 
   try {
-    // 1. ค้นหาจาก OWNER_SHIP
-    const ownershipQ = query(collection(db, 'OWNER_SHIP'), where('Owner_ID', '==', ownerId));
-    const ownershipSnap = await getDocs(ownershipQ);
+    const [ownershipSnap, dormsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'OWNER_SHIP'), where('Owner_ID', '==', ownerId))),
+      getDocs(query(collection(db, 'DORMITORY'), where('Owner_ID', '==', ownerId))),
+    ]);
+
     ownershipSnap.docs.forEach(docSnap => {
       const data = docSnap.data();
       if (data.Dormitory_ID) {
@@ -21,15 +31,42 @@ export async function fetchOwnerDormitoryIds(ownerId: string): Promise<string[]>
       }
     });
 
-    // 2. ค้นหาจาก DORMITORY ที่มี Owner_ID ตรงกัน (เพื่อรองรับข้อมูลเดิม)
-    const dormsQ = query(collection(db, 'DORMITORY'), where('Owner_ID', '==', ownerId));
-    const dormsSnap = await getDocs(dormsQ);
     dormsSnap.docs.forEach(docSnap => dormIds.add(docSnap.id));
   } catch (error) {
     console.error('Error fetching owner dormitory IDs:', error);
   }
 
   return Array.from(dormIds);
+}
+
+/**
+ * ดึงข้อมูล DORMITORY ตามรายการ ID แบบ parallel chunks
+ */
+export async function fetchDormitoriesByIds(dormIds: string[]): Promise<DormitoryData[]> {
+  if (dormIds.length === 0) return [];
+
+  const chunks = chunkArray(dormIds, 30);
+  const snapshots = await Promise.all(
+    chunks.map(chunk =>
+      getDocs(query(collection(db, 'DORMITORY'), where(documentId(), 'in', chunk)))
+    )
+  );
+
+  const dormList: DormitoryData[] = [];
+  snapshots.forEach(snap => {
+    snap.forEach(d => {
+      const data = d.data() as DormitoryData;
+      const coords = extractCoordinates(data.Dormitory_location, data.Dormitory_lat, data.Dormitory_lng);
+      dormList.push({
+        ...data,
+        id: d.id,
+        Dormitory_lat: coords.lat,
+        Dormitory_lng: coords.lng,
+      });
+    });
+  });
+
+  return dormList;
 }
 
 /**

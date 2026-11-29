@@ -1,0 +1,20 @@
+.profile-container {
+  padding: 24px;
+  background: linear-gradient(180deg, #eff6ff 0%, #f8fafc 420px);
+  min-height: 100%;
+  box-sizing: border-box;
+}
+
+.profile-page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.profile-card {
+  background-color: #ffffff;
+  border: 1px solid #dbeafe;
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}

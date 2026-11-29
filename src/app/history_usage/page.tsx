@@ -1,12 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import '@/components/styles/history_usage.css';
-import { collection, query, where, getDocs, doc, getDoc, onSnapshot } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
-import { useAuth } from '@/services/AuthContext';
-import { UsageHistoryData } from '@/types/database';
-import { fetchOwnerDormitoryIds } from '@/lib/dormitoryUtils';
+import { useOwnerData } from '@/services/OwnerDataContext';
+import LoadingSpinner from '@/components/LoadingSpinner';
 
 interface HistoryItem {
   id: string;
@@ -17,15 +14,15 @@ interface HistoryItem {
 }
 
 export default function HistoryUsagePage() {
-  const { ownerData } = useAuth();
-  const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { usageHistory, washers, usageLoading: loading } = useOwnerData();
   const [searchTerm, setSearchTerm] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [selectedWasher, setSelectedWasher] = useState('');
   const [selectedPrice, setSelectedPrice] = useState('');
   const [openFilterCol, setOpenFilterCol] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -39,112 +36,38 @@ export default function HistoryUsagePage() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  useEffect(() => {
-    if (!ownerData?.id) return;
+  const washerNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    washers.forEach(w => map.set(w.id, w.Washer_name));
+    return map;
+  }, [washers]);
 
-    let unsubscribe: () => void;
-
-    const fetchHistory = async () => {
-      try {
-        // 1. ดึง Dormitory ID ทั้งหมดของ Owner (ผ่าน OWNER_SHIP และ DORMITORY)
-        const dormIds = await fetchOwnerDormitoryIds(ownerData.id);
-
-        if (dormIds.length === 0) {
-          setHistory([]);
-          setLoading(false);
-          return;
-        }
-
-        // 2. ดึงข้อมูลเครื่องซักผ้าทั้งหมดของหอพักเหล่านี้เพื่อหา Washer_ID
-        const washerNameMap = new Map<string, string>();
-        const washerIds: string[] = [];
-
-        for (let i = 0; i < dormIds.length; i += 30) {
-          const chunk = dormIds.slice(i, i + 30);
-          const washersQ = query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', chunk));
-          const washersSnapshot = await getDocs(washersQ);
-          washersSnapshot.docs.forEach(d => {
-            washerNameMap.set(d.id, d.data().Washer_name);
-            washerIds.push(d.id);
-          });
-        }
-
-        if (washerIds.length === 0) {
-          setHistory([]);
-          setLoading(false);
-          return;
-        }
-
-        // 3. ติดตาม USAGE_HISTORY โดยใช้ Washer_ID
-        const washerChunks: string[][] = [];
-        for (let i = 0; i < washerIds.length; i += 30) {
-          washerChunks.push(washerIds.slice(i, i + 30));
-        }
-
-        const unsubscribeList: (() => void)[] = [];
-        const historyChunksMap = new Map<number, HistoryItem[]>();
-
-        washerChunks.forEach((chunk, chunkIndex) => {
-          const usageQ = query(
-            collection(db, 'USAGE_HISTORY'),
-            where('Washer_ID', 'in', chunk) 
-          );
-
-          const unsub = onSnapshot(usageQ, (snapshot) => {
-            const docs = snapshot.docs;
-
-            const chunkData = docs.map((document) => {
-              const data = document.data() as UsageHistoryData;
-              const ts = data.UsageHistory_timestamp || data.created_at;
-              return {
-                id: document.id,
-                washerName: washerNameMap.get(data.Washer_ID) || "ไม่ระบุเครื่อง",
-                price: data.UsageHistory_price || 0,
-                timestamp: ts ? ts.toDate() : new Date(),
-                status: 'Completed'
-              };
-            });
-
-            historyChunksMap.set(chunkIndex, chunkData);
-
-            // รวมข้อมูลจากทุก Chunk และเรียงลำดับใหม่
-            const allHistory = Array.from(historyChunksMap.values()).flat();
-            allHistory.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-
-            setHistory(allHistory);
-            setLoading(false);
-          }, (error) => {
-            console.error(`Error in onSnapshot USAGE_HISTORY (Chunk ${chunkIndex}):`, error);
-          });
-          
-          unsubscribeList.push(unsub);
-        });
-
-        // Store unsubscribe function
-        unsubscribe = () => unsubscribeList.forEach(u => u());
-
-      } catch (error) {
-        console.error("Error fetching history:", error);
-        setLoading(false);
-      }
-    };
-
-    fetchHistory();
-
-    return () => {
-        if (unsubscribe) unsubscribe();
-    };
-  }, [ownerData?.id]);
+  const history = useMemo<HistoryItem[]>(() => {
+    const items = usageHistory.map(data => {
+      const ts = data.UsageHistory_timestamp || data.created_at;
+      return {
+        id: data.id,
+        washerName: washerNameMap.get(data.Washer_ID) || 'ไม่ระบุเครื่อง',
+        price: data.UsageHistory_price || 0,
+        timestamp: ts ? ts.toDate() : new Date(),
+        status: 'Completed',
+      };
+    });
+    items.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+    return items;
+  }, [usageHistory, washerNameMap]);
 
   // ดึงตัวเลือกเครื่องซักผ้าทั้งหมด
-  const washerOptions = Array.from(
-    new Set(history.map(item => item.washerName).filter(Boolean))
-  ).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
+  const washerOptions = useMemo(
+    () => Array.from(new Set(history.map(item => item.washerName).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'th', { numeric: true })),
+    [history]
+  );
 
   // ดึงตัวเลือกราคาทั้งหมด
-  const priceOptions = Array.from(
-    new Set(history.map(item => item.price).filter(p => typeof p === 'number'))
-  ).sort((a, b) => a - b);
+  const priceOptions = useMemo(
+    () => Array.from(new Set(history.map(item => item.price).filter(p => typeof p === 'number'))).sort((a, b) => a - b),
+    [history]
+  );
 
   // ฟังก์ชันตรวจสอบช่วงวันที่ (รองรับทั้ง startDate และ endDate)
   const isDateInRange = (ts: Date, startStr: string, endStr: string) => {
@@ -161,33 +84,40 @@ export default function HistoryUsagePage() {
     return true;
   };
 
-  const filteredHistory = history.filter(item => {
-    // กรองด้วย Search Term (ชื่อเครื่อง)
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase();
-      const matchSearch = item.washerName.toLowerCase().includes(term);
-      if (!matchSearch) return false;
-    }
+  const filteredHistory = useMemo(() => {
+    return history.filter(item => {
+      if (searchTerm) {
+        const term = searchTerm.toLowerCase();
+        if (!item.washerName.toLowerCase().includes(term)) return false;
+      }
+      if (!isDateInRange(item.timestamp, startDate, endDate)) {
+        return false;
+      }
+      if (selectedWasher && item.washerName !== selectedWasher) {
+        return false;
+      }
+      if (selectedPrice && String(item.price) !== selectedPrice) {
+        return false;
+      }
+      return true;
+    });
+  }, [history, searchTerm, startDate, endDate, selectedWasher, selectedPrice]);
 
-    // กรองด้วยช่วงวันที่
-    if (!isDateInRange(item.timestamp, startDate, endDate)) {
-      return false;
-    }
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, startDate, endDate, selectedWasher, selectedPrice, pageSize]);
 
-    // กรองด้วยเครื่องซักผ้า
-    if (selectedWasher && item.washerName !== selectedWasher) {
-      return false;
-    }
+  const totalPages = Math.max(1, Math.ceil(filteredHistory.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedHistory = useMemo(() => {
+    const startIdx = (safePage - 1) * pageSize;
+    return filteredHistory.slice(startIdx, startIdx + pageSize);
+  }, [filteredHistory, safePage, pageSize]);
 
-    // กรองด้วยราคา
-    if (selectedPrice && String(item.price) !== selectedPrice) {
-      return false;
-    }
-
-    return true;
-  });
-
-  const totalFilteredIncome = filteredHistory.reduce((sum, item) => sum + (item.price || 0), 0);
+  const totalFilteredIncome = useMemo(
+    () => filteredHistory.reduce((sum, item) => sum + (item.price || 0), 0),
+    [filteredHistory]
+  );
   const hasActiveFilter = Boolean(searchTerm || startDate || endDate || selectedWasher || selectedPrice);
 
   const handleClearFilters = () => {
@@ -435,7 +365,9 @@ export default function HistoryUsagePage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={5} style={{textAlign: 'center', padding: '40px'}}>กำลังโหลดข้อมูล...</td>
+                  <td colSpan={5} style={{textAlign: 'center', padding: '40px', color: '#64748b'}}>
+                    <LoadingSpinner label="กำลังโหลดข้อมูล..." />
+                  </td>
                 </tr>
               ) : filteredHistory.length === 0 ? (
                 <tr>
@@ -444,9 +376,9 @@ export default function HistoryUsagePage() {
                   </td>
                 </tr>
               ) : (
-                filteredHistory.map((item, index) => (
+                paginatedHistory.map((item, index) => (
                   <tr key={item.id}>
-                    <td>{index + 1}</td>
+                    <td>{(safePage - 1) * pageSize + index + 1}</td>
                     <td className="timestamp-cell">
                       {item.timestamp.toLocaleString('th-TH', { 
                         year: 'numeric', month: 'short', day: 'numeric',
@@ -464,6 +396,66 @@ export default function HistoryUsagePage() {
             </tbody>
           </table>
         </div>
+
+        {!loading && filteredHistory.length > 0 && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginTop: '20px', paddingTop: '16px', borderTop: '1px solid #f1f5f9' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: '#64748b' }}>
+              <span>แสดงแถวละ</span>
+              <select
+                value={pageSize}
+                onChange={e => setPageSize(Number(e.target.value))}
+                style={{ padding: '4px 8px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', color: '#0f172a', fontWeight: 600 }}
+              >
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+              <span>
+                ({(safePage - 1) * pageSize + 1} - {Math.min(safePage * pageSize, filteredHistory.length)} จาก {filteredHistory.length.toLocaleString()} รายการ)
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: safePage <= 1 ? '#f1f5f9' : '#ffffff',
+                  color: safePage <= 1 ? '#94a3b8' : '#334155',
+                  fontWeight: 600,
+                  fontSize: '13px',
+                  cursor: safePage <= 1 ? 'not-allowed' : 'pointer',
+                }}
+              >
+                ก่อนหน้า
+              </button>
+              <span style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>
+                หน้า {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: safePage >= totalPages ? '#f1f5f9' : '#ffffff',
+                  color: safePage >= totalPages ? '#94a3b8' : '#334155',
+                  fontWeight: 600,
+                  fontSize: '13px',
+                  cursor: safePage >= totalPages ? 'not-allowed' : 'pointer',
+                }}
+              >
+                ถัดไป
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

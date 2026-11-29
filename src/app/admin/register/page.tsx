@@ -7,6 +7,7 @@ import { adminCreateAccount } from '@/services/auth';
 import { db } from '@/lib/firebase';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { useAuth } from '@/services/AuthContext';
+import LoadingSpinner from '@/components/LoadingSpinner';
 import '@/components/styles/register.css';
 
 export default function AdminRegisterOwnerPage() {
@@ -118,8 +119,8 @@ export default function AdminRegisterOwnerPage() {
           <p style={{ color: '#64748b', marginBottom: '24px' }}>
             หน้านี้สงวนไว้สำหรับผู้ดูแลระบบในการลงทะเบียนเปิดบัญชีใหม่ให้กับเจ้าของหอพัก
           </p>
-          <Link href="/admin/login" className="btn-primary" style={{ textDecoration: 'none' }}>
-            เข้าสู่ระบบ Admin
+          <Link href="/login" className="btn-primary" style={{ textDecoration: 'none' }}>
+            เข้าสู่ระบบ
           </Link>
         </div>
       </div>
@@ -288,10 +289,7 @@ export default function AdminRegisterOwnerPage() {
             </Link>
             <button type="submit" disabled={loading} className="btn-primary">
               {loading ? (
-                <>
-                  <i className="fa-solid fa-spinner fa-spin"></i>
-                  <span>กำลังสร้างบัญชี...</span>
-                </>
+                <LoadingSpinner size="sm" light label="กำลังสร้างบัญชี..." />
               ) : (
                 <>
                   <i className="fa-solid fa-user-plus"></i>

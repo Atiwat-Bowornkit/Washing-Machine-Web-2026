@@ -3,19 +3,16 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import '@/components/styles/washer_info.css';
-import { collection, query, where, getDocs, onSnapshot, doc, updateDoc, GeoPoint, documentId } from 'firebase/firestore';
+import { doc, updateDoc, GeoPoint } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { useAuth } from '@/services/AuthContext';
-import { WasherData, WasherTypeData, DormitoryData, parseWasherStatus, formatWasherStatusLabel } from '@/types/database';
-import { fetchOwnerDormitoryIds, fetchWasherTypesMap, extractCoordinates } from '@/lib/dormitoryUtils';
+import { useOwnerData } from '@/services/OwnerDataContext';
+import LoadingSpinner from '@/components/LoadingSpinner';
+import { WasherData, DormitoryData, parseWasherStatus, formatWasherStatusLabel } from '@/types/database';
+import { extractCoordinates } from '@/lib/dormitoryUtils';
 
 export default function WasherInfoPage() {
-  const { ownerData } = useAuth();
-  const [dorms, setDorms] = useState<DormitoryData[]>([]);
+  const { dorms, washers, washerTypes, loading, updateDormLocally } = useOwnerData();
   const [selectedDorm, setSelectedDorm] = useState<DormitoryData | null>(null);
-  const [washers, setWashers] = useState<WasherData[]>([]);
-  const [washerTypes, setWasherTypes] = useState<Map<string, WasherTypeData>>(new Map());
-  const [loading, setLoading] = useState(true);
   const [dormSearch, setDormSearch] = useState('');
 
   // Table Filter State for Selected Dorm Washers
@@ -26,9 +23,12 @@ export default function WasherInfoPage() {
   const [editingWasher, setEditingWasher] = useState<WasherData | null>(null);
   const [editForm, setEditForm] = useState({
     Washer_name: '',
+    Washer_type_id: '',
     Washer_type: '',
     Washer_price: ''
   });
+  const [isSavingWasher, setIsSavingWasher] = useState(false);
+  const [washerModalError, setWasherModalError] = useState('');
 
   // State for Editing Dormitory
   const mapRef = useRef<any>(null);
@@ -42,103 +42,19 @@ export default function WasherInfoPage() {
     Dormitory_lng: null as number | null
   });
   const [isSavingDorm, setIsSavingDorm] = useState(false);
+  const [dormModalError, setDormModalError] = useState('');
 
+  // Close active modal on Escape (unless currently saving)
   useEffect(() => {
-    if (!ownerData?.id) return;
-
-    let unsubscribe: () => void;
-
-    const setupDataListener = async () => {
-      try {
-        setLoading(true);
-
-        // 1. ดึง Dormitory IDs ทั้งจาก OWNER_SHIP และ DORMITORY
-        const dormIds = await fetchOwnerDormitoryIds(ownerData.id);
-
-        if (dormIds.length === 0) {
-          setDorms([]);
-          setWashers([]);
-          setLoading(false);
-          return;
-        }
-
-        // 2. ดึงข้อมูลหอพักทั้งหมด
-        const dormList: DormitoryData[] = [];
-        for (let i = 0; i < dormIds.length; i += 30) {
-          const chunk = dormIds.slice(i, i + 30);
-          const dormsSnap = await getDocs(query(collection(db, 'DORMITORY'), where(documentId(), 'in', chunk)));
-          dormsSnap.forEach(d => {
-            const data = d.data() as DormitoryData;
-            const coords = extractCoordinates(data.Dormitory_location, data.Dormitory_lat, data.Dormitory_lng);
-            dormList.push({
-              ...data,
-              id: d.id,
-              Dormitory_lat: coords.lat,
-              Dormitory_lng: coords.lng
-            });
-          });
-        }
-        setDorms(dormList);
-
-        // 3. ดึง WASHER_TYPE
-        const typeMap = await fetchWasherTypesMap();
-        setWasherTypes(typeMap);
-
-        // 4. Listen to WASHER by dorm chunks
-        const dormChunks: string[][] = [];
-        for (let i = 0; i < dormIds.length; i += 30) {
-          dormChunks.push(dormIds.slice(i, i + 30));
-        }
-
-        const unsubList: (() => void)[] = [];
-        const washersMapByChunk = new Map<number, WasherData[]>();
-
-        dormChunks.forEach((chunk, chunkIndex) => {
-          const washerQ = query(collection(db, 'WASHER'), where('Dormitory_ID', 'in', chunk));
-          
-          const unsub = onSnapshot(washerQ, (snapshot) => {
-            const chunkList = snapshot.docs.map(document => {
-              const data = document.data() as WasherData;
-              const typeInfo = data.Washer_type_ID ? typeMap.get(data.Washer_type_ID) : null;
-              const effectiveType = typeInfo?.Type_name || data.Washer_type || 'ฝาหน้า';
-              const effectivePrice = typeInfo?.Default_price ?? data.Washer_price ?? 30;
-
-              return {
-                ...data,
-                id: document.id,
-                Washer_type: effectiveType,
-                Washer_price: effectivePrice,
-              } as WasherData;
-            });
-
-            washersMapByChunk.set(chunkIndex, chunkList);
-
-            const allWashers = Array.from(washersMapByChunk.values()).flat();
-            allWashers.sort((a, b) => 
-              String(a.Washer_name || "").localeCompare(String(b.Washer_name || ""), 'th', { numeric: true })
-            );
-            
-            setWashers(allWashers);
-            setLoading(false);
-          });
-
-          unsubList.push(unsub);
-        });
-
-        unsubscribe = () => unsubList.forEach(u => u());
-
-      } catch (error) {
-        console.error("Error setting up data listener:", error);
-        setLoading(false);
-      }
+    if (!editingWasher && !editingDorm) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (editingWasher && !isSavingWasher) setEditingWasher(null);
+      if (editingDorm && !isSavingDorm) setEditingDorm(null);
     };
-
-    setupDataListener();
-
-    return () => {
-      if (unsubscribe) unsubscribe();
-    };
-  }, [ownerData?.id]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingWasher, editingDorm, isSavingWasher, isSavingDorm]);
 
   // Leaflet Map Effect for Editing Dormitory
   useEffect(() => {
@@ -303,6 +219,7 @@ export default function WasherInfoPage() {
   };
 
   const handleEditDormClick = (dorm: DormitoryData) => {
+    setDormModalError('');
     setEditingDorm(dorm);
     const coords = extractCoordinates(dorm.Dormitory_location, dorm.Dormitory_lat, dorm.Dormitory_lng);
     setDormForm({
@@ -317,10 +234,11 @@ export default function WasherInfoPage() {
   const handleSaveDormEdit = async () => {
     if (!editingDorm) return;
     if (!dormForm.Dormitory_name.trim()) {
-      alert("กรุณากรอกชื่อหอพัก");
+      setDormModalError('กรุณากรอกชื่อหอพัก');
       return;
     }
 
+    setDormModalError('');
     setIsSavingDorm(true);
     try {
       const dormRef = doc(db, 'DORMITORY', editingDorm.id);
@@ -338,23 +256,16 @@ export default function WasherInfoPage() {
 
       await updateDoc(dormRef, updateData);
 
-      setDorms(prev => 
-        prev.map(d => 
-          d.id === editingDorm.id 
-            ? { ...d, ...updateData } 
-            : d
-        )
-      );
+      updateDormLocally(editingDorm.id, updateData);
 
       if (selectedDorm && selectedDorm.id === editingDorm.id) {
         setSelectedDorm(prev => prev ? { ...prev, ...updateData } : null);
       }
 
       setEditingDorm(null);
-      alert("บันทึกข้อมูลหอพักเรียบร้อยแล้ว");
     } catch (error) {
       console.error("Error updating dormitory:", error);
-      alert("เกิดข้อผิดพลาดในการบันทึกข้อมูลหอพัก");
+      setDormModalError("เกิดข้อผิดพลาดในการบันทึกข้อมูลหอพัก กรุณาลองใหม่อีกครั้ง");
     } finally {
       setIsSavingDorm(false);
     }
@@ -380,9 +291,16 @@ export default function WasherInfoPage() {
   };
 
   const handleEditClick = (washer: WasherData) => {
+    setWasherModalError('');
+    const existingTypeId = washer.Washer_Type_ID || washer.Washer_type_ID || '';
+    const matchedByName = !existingTypeId
+      ? Array.from(washerTypes.values()).find(t => t.Type_name === washer.Washer_type)?.id || ''
+      : existingTypeId;
+
     setEditingWasher(washer);
     setEditForm({
       Washer_name: washer.Washer_name || '',
+      Washer_type_id: matchedByName,
       Washer_type: washer.Washer_type || 'ฝาหน้า',
       Washer_price: washer.Washer_price?.toString() || '30'
     });
@@ -390,20 +308,39 @@ export default function WasherInfoPage() {
 
   const handleSaveEdit = async () => {
     if (!editingWasher) return;
+    if (!editForm.Washer_name.trim()) {
+      setWasherModalError('กรุณากรอกชื่อเครื่องซักผ้า');
+      return;
+    }
+    const numericPrice = Number(editForm.Washer_price);
+    if (Number.isNaN(numericPrice) || numericPrice <= 0) {
+      setWasherModalError('กรุณากรอกราคาซักที่ถูกต้อง (มากกว่า 0 บาท)');
+      return;
+    }
 
+    setWasherModalError('');
+    setIsSavingWasher(true);
     try {
       const washerRef = doc(db, 'WASHER', editingWasher.id);
+      const selectedType = editForm.Washer_type_id ? washerTypes.get(editForm.Washer_type_id) : null;
       await updateDoc(washerRef, {
-        Washer_name: editForm.Washer_name,
-        Washer_type: editForm.Washer_type,
-        Washer_price: Number(editForm.Washer_price)
+        Washer_name: editForm.Washer_name.trim(),
+        ...(selectedType ? {
+          Washer_Type_ID: selectedType.id,
+          Washer_type_ID: selectedType.id,
+          Washer_type: selectedType.Type_name,
+        } : {
+          Washer_type: editForm.Washer_type,
+        }),
+        Washer_price: numericPrice
       });
-      
+
       setEditingWasher(null);
-      alert('แก้ไขข้อมูลสำเร็จ');
     } catch (error) {
       console.error("Error updating washer:", error);
-      alert('เกิดข้อผิดพลาดในการบันทึกข้อมูล');
+      setWasherModalError('เกิดข้อผิดพลาดในการบันทึกข้อมูล กรุณาลองใหม่อีกครั้ง');
+    } finally {
+      setIsSavingWasher(false);
     }
   };
 
@@ -430,7 +367,7 @@ export default function WasherInfoPage() {
       if (!name.includes(term)) return false;
     }
     if (washerStatusFilter !== 'all') {
-      if (washer.Washer_status !== washerStatusFilter) return false;
+      if (parseWasherStatus(washer.Washer_status) !== parseWasherStatus(washerStatusFilter)) return false;
     }
     return true;
   });
@@ -474,8 +411,7 @@ export default function WasherInfoPage() {
 
           {loading ? (
             <div style={{ textAlign: 'center', padding: '100px', color: '#64748b' }}>
-              <i className="fa-solid fa-spinner fa-spin text-3xl text-blue-500 mb-3 block"></i>
-              กำลังโหลดข้อมูลหอพัก...
+              <LoadingSpinner label="กำลังโหลดข้อมูลหอพัก..." />
             </div>
           ) : dorms.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '100px', color: '#64748b' }}>
@@ -711,7 +647,8 @@ export default function WasherInfoPage() {
                     const isBusy = statusKey === 'busy';
                     const isOffline = statusKey === 'offline';
                     const isMaintenance = statusKey === 'maintenance';
-                    const typeInfo = washer.Washer_type_ID ? washerTypes.get(washer.Washer_type_ID) : null;
+                    const typeId = washer.Washer_Type_ID || washer.Washer_type_ID;
+                    const typeInfo = typeId ? washerTypes.get(typeId) : null;
                     const capacity = typeInfo?.Capacity_kg ? `${typeInfo.Capacity_kg} kg` : '10 kg';
 
                     return (
@@ -770,56 +707,142 @@ export default function WasherInfoPage() {
 
       {/* Edit Washer Modal */}
       {editingWasher && (
-        <div className="modal-overlay" onClick={() => setEditingWasher(null)}>
+        <div
+          className="modal-overlay"
+          onClick={() => !isSavingWasher && setEditingWasher(null)}
+        >
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>แก้ไขข้อมูลเครื่องซักผ้า</h2>
-              <button className="close-btn" onClick={() => setEditingWasher(null)}>×</button>
+              <div className="modal-title-wrap">
+                <div className="modal-icon-badge">
+                  <i className="fa-solid fa-soap"></i>
+                </div>
+                <div>
+                  <h2>แก้ไขข้อมูลเครื่องซักผ้า</h2>
+                  <p className="modal-subtitle">
+                    {editingWasher.Washer_name || editingWasher.id}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="close-btn"
+                onClick={() => setEditingWasher(null)}
+                disabled={isSavingWasher}
+                aria-label="ปิดหน้าต่าง"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
             </div>
 
             <div className="modal-body">
+              {washerModalError && (
+                <div className="modal-error-banner">
+                  <i className="fa-solid fa-circle-exclamation"></i>
+                  <span>{washerModalError}</span>
+                </div>
+              )}
+
               <div className="form-group">
-                <label className="form-label">ชื่อเครื่องซักผ้า</label>
-                <input 
-                  type="text" 
+                <label className="form-label">
+                  ชื่อเครื่องซักผ้า<span className="required-star">*</span>
+                </label>
+                <input
+                  type="text"
                   className="form-input"
                   value={editForm.Washer_name}
-                  onChange={(e) => setEditForm({...editForm, Washer_name: e.target.value})}
+                  onChange={(e) => {
+                    setWasherModalError('');
+                    setEditForm({ ...editForm, Washer_name: e.target.value });
+                  }}
                   placeholder="เช่น เครื่องที่ 1"
                 />
               </div>
 
-              <div className="form-group">
-                <label className="form-label">ประเภทเครื่อง</label>
-                <select 
-                  className="form-input"
-                  value={editForm.Washer_type}
-                  onChange={(e) => setEditForm({...editForm, Washer_type: e.target.value})}
-                >
-                  <option value="ฝาหน้า">ฝาหน้า</option>
-                  <option value="ฝาบน">ฝาบน</option>
-                </select>
-              </div>
+              <div className="form-row-2">
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">ประเภทเครื่อง</label>
+                  {washerTypes.size > 0 ? (
+                    <select
+                      className="form-input"
+                      value={editForm.Washer_type_id}
+                      onChange={(e) => {
+                        const selectedId = e.target.value;
+                        const typeObj = washerTypes.get(selectedId);
+                        setEditForm({
+                          ...editForm,
+                          Washer_type_id: selectedId,
+                          Washer_type: typeObj?.Type_name || editForm.Washer_type,
+                          Washer_price: typeObj ? typeObj.Default_price.toString() : editForm.Washer_price
+                        });
+                      }}
+                    >
+                      {!editForm.Washer_type_id && (
+                        <option value="">{editForm.Washer_type || 'เลือกประเภทเครื่อง'}</option>
+                      )}
+                      {Array.from(washerTypes.values()).map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.Type_name} ({t.Capacity_kg} กก.)
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <select
+                      className="form-input"
+                      value={editForm.Washer_type}
+                      onChange={(e) => setEditForm({ ...editForm, Washer_type: e.target.value })}
+                    >
+                      <option value="ฝาหน้า">ฝาหน้า</option>
+                      <option value="ฝาบน">ฝาบน</option>
+                    </select>
+                  )}
+                </div>
 
-              <div className="form-group">
-                <label className="form-label">ราคาซัก (บาท)</label>
-                <input 
-                  type="number" 
-                  className="form-input"
-                  value={editForm.Washer_price}
-                  onChange={(e) => setEditForm({...editForm, Washer_price: e.target.value})}
-                />
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">
+                    ราคาซัก (บาท)<span className="required-star">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    className="form-input"
+                    value={editForm.Washer_price}
+                    onChange={(e) => {
+                      setWasherModalError('');
+                      setEditForm({ ...editForm, Washer_price: e.target.value });
+                    }}
+                    placeholder="30"
+                  />
+                </div>
               </div>
             </div>
 
             <div className="modal-footer">
-              <button className="cancel-btn" type="button" onClick={() => setEditingWasher(null)}>ยกเลิก</button>
-              <button 
-                className="save-btn" 
+              <button
+                className="cancel-btn"
+                type="button"
+                onClick={() => setEditingWasher(null)}
+                disabled={isSavingWasher}
+              >
+                ยกเลิก
+              </button>
+              <button
+                className="save-btn"
                 type="button"
                 onClick={handleSaveEdit}
+                disabled={isSavingWasher || !editForm.Washer_name.trim()}
               >
-                บันทึกการเปลี่ยนแปลง
+                {isSavingWasher ? (
+                  <>
+                    <LoadingSpinner size="sm" light />
+                    <span>กำลังบันทึก...</span>
+                  </>
+                ) : (
+                  'บันทึกการเปลี่ยนแปลง'
+                )}
               </button>
             </div>
           </div>
@@ -828,113 +851,163 @@ export default function WasherInfoPage() {
 
       {/* Edit Dormitory Modal */}
       {editingDorm && (
-        <div className="modal-overlay" onClick={() => setEditingDorm(null)}>
-          <div className="modal-content" style={{ maxWidth: '520px', maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+        <div
+          className="modal-overlay"
+          onClick={() => !isSavingDorm && setEditingDorm(null)}
+        >
+          <div
+            className="modal-content modal-content-wide"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
-              <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <i className="fa-solid fa-building" style={{ color: '#3b82f6' }}></i>
-                แก้ไขข้อมูลหอพัก
-              </h2>
-              <button className="close-btn" onClick={() => setEditingDorm(null)}>×</button>
+              <div className="modal-title-wrap">
+                <div className="modal-icon-badge">
+                  <i className="fa-solid fa-building"></i>
+                </div>
+                <div>
+                  <h2>แก้ไขข้อมูลหอพัก</h2>
+                  <p className="modal-subtitle">
+                    {editingDorm.Dormitory_name || editingDorm.id}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="close-btn"
+                onClick={() => setEditingDorm(null)}
+                disabled={isSavingDorm}
+                aria-label="ปิดหน้าต่าง"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
             </div>
 
             <div className="modal-body">
-              <div className="form-group">
-                <label className="form-label">ชื่อหอพัก</label>
-                <input 
-                  type="text" 
-                  className="form-input"
-                  value={dormForm.Dormitory_name}
-                  onChange={(e) => setDormForm({...dormForm, Dormitory_name: e.target.value})}
-                  placeholder="เช่น หอพักสตรีวิไล"
-                  required
-                />
-              </div>
+              {dormModalError && (
+                <div className="modal-error-banner">
+                  <i className="fa-solid fa-circle-exclamation"></i>
+                  <span>{dormModalError}</span>
+                </div>
+              )}
 
-              <div className="form-group">
-                <label className="form-label">ที่อยู่หอพัก</label>
-                <textarea 
-                  className="form-input"
-                  style={{ minHeight: '80px' }}
-                  value={dormForm.Dormitory_address}
-                  onChange={(e) => setDormForm({...dormForm, Dormitory_address: e.target.value})}
-                  placeholder="กรอกที่อยู่หอพักโดยละเอียด..."
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">รูปภาพหอพัก (URL)</label>
-                <input 
-                  type="text" 
-                  className="form-input"
-                  value={dormForm.Dormitory_image_url}
-                  onChange={(e) => setDormForm({...dormForm, Dormitory_image_url: e.target.value})}
-                  placeholder="เช่น /picture/dorm.jpg หรือ https://example.com/image.jpg"
-                />
-                {dormForm.Dormitory_image_url && (
-                  <div style={{ marginTop: '8px', width: '100%', height: '140px', borderRadius: '10px', overflow: 'hidden', border: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
-                    <img 
-                      src={dormForm.Dormitory_image_url} 
-                      alt="Dorm Preview" 
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = "https://placehold.co/600x400/f1f5f9/94a3b8?text=Image+Not+Found";
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">ตำแหน่งพิกัดหอพัก (ละติจูด, ลองจิจูด)</label>
-                <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
-                  <input 
-                    type="number"
-                    step="any"
-                    placeholder="Latitude (ละติจูด)"
+              <div className="form-section">
+                <h3 className="form-section-title">
+                  <i className="fa-solid fa-circle-info text-blue-600"></i>
+                  ข้อมูลทั่วไปของหอพัก
+                </h3>
+                <div className="form-group">
+                  <label className="form-label">
+                    ชื่อหอพัก<span className="required-star">*</span>
+                  </label>
+                  <input
+                    type="text"
                     className="form-input"
-                    value={dormForm.Dormitory_lat ?? ""}
-                    onChange={(e) => setDormForm({...dormForm, Dormitory_lat: e.target.value ? Number(e.target.value) : null})}
-                  />
-                  <input 
-                    type="number"
-                    step="any"
-                    placeholder="Longitude (ลองจิจูด)"
-                    className="form-input"
-                    value={dormForm.Dormitory_lng ?? ""}
-                    onChange={(e) => setDormForm({...dormForm, Dormitory_lng: e.target.value ? Number(e.target.value) : null})}
+                    value={dormForm.Dormitory_name}
+                    onChange={(e) => {
+                      setDormModalError('');
+                      setDormForm({ ...dormForm, Dormitory_name: e.target.value });
+                    }}
+                    placeholder="เช่น หอพักสตรีวิไล"
+                    required
                   />
                 </div>
+
+                <div className="form-group">
+                  <label className="form-label">ที่อยู่หอพัก</label>
+                  <textarea
+                    className="form-input"
+                    style={{ minHeight: '76px', resize: 'vertical' }}
+                    value={dormForm.Dormitory_address}
+                    onChange={(e) => setDormForm({ ...dormForm, Dormitory_address: e.target.value })}
+                    placeholder="บ้านเลขที่ ซอย ถนน ตำบล อำเภอ จังหวัด..."
+                  />
+                </div>
+              </div>
+
+              <div className="form-section">
+                <h3 className="form-section-title">
+                  <i className="fa-solid fa-image text-blue-600"></i>
+                  รูปภาพหน้าปกหอพัก
+                </h3>
+                <div className="form-group">
+                  <label className="form-label">ลิงก์รูปภาพ (URL)</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={dormForm.Dormitory_image_url}
+                    onChange={(e) => setDormForm({ ...dormForm, Dormitory_image_url: e.target.value })}
+                    placeholder="เช่น /picture/dorm.jpg หรือ https://example.com/image.jpg"
+                  />
+                  <div className="modal-image-preview">
+                    {dormForm.Dormitory_image_url ? (
+                      <img
+                        src={dormForm.Dormitory_image_url}
+                        alt="Dorm Preview"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src = "https://placehold.co/600x400/f1f5f9/94a3b8?text=Image+Not+Found";
+                        }}
+                      />
+                    ) : (
+                      <div className="modal-image-placeholder">
+                        <i className="fa-regular fa-image" style={{ fontSize: '24px' }}></i>
+                        <span>ยังไม่ได้ระบุรูปภาพ ตัวอย่างจะแสดงที่นี่</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="form-section">
+                <h3 className="form-section-title">
+                  <i className="fa-solid fa-location-dot text-blue-600"></i>
+                  ตำแหน่งพิกัดและแผนที่
+                </h3>
+                <div className="form-row-2" style={{ marginBottom: '10px' }}>
+                  <div>
+                    <label className="form-label">ละติจูด (Latitude)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      placeholder="เช่น 13.736717"
+                      className="form-input"
+                      value={dormForm.Dormitory_lat ?? ""}
+                      onChange={(e) => setDormForm({ ...dormForm, Dormitory_lat: e.target.value ? Number(e.target.value) : null })}
+                    />
+                  </div>
+                  <div>
+                    <label className="form-label">ลองจิจูด (Longitude)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      placeholder="เช่น 100.523186"
+                      className="form-input"
+                      value={dormForm.Dormitory_lng ?? ""}
+                      onChange={(e) => setDormForm({ ...dormForm, Dormitory_lng: e.target.value ? Number(e.target.value) : null })}
+                    />
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   onClick={handleGetCurrentLocation}
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    border: '1px solid #bfdbfe',
-                    backgroundColor: '#eff6ff',
-                    color: '#2563eb',
-                    fontWeight: 600,
-                    fontSize: '13px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px'
-                  }}
+                  className="locate-btn"
                 >
-                  <i className="fa-solid fa-location-crosshairs"></i> ใช้ตำแหน่งปัจจุบันของฉัน
+                  <i className="fa-solid fa-location-crosshairs"></i>
+                  ใช้ตำแหน่งปัจจุบันของฉัน
                 </button>
-                <p style={{ fontSize: '11px', color: '#64748b', margin: '6px 0 4px 0' }}>หรือคลิก/ลากพินบนแผนที่เพื่อระบุตำแหน่งพิกัดหอพัก</p>
-                <div 
-                  id="washer-dorm-edit-map" 
-                  style={{ 
-                    height: '200px', 
-                    width: '100%', 
-                    borderRadius: '10px', 
-                    border: '1px solid #cbd5e1', 
-                    marginTop: '4px',
+                <p className="form-hint">คลิกบนแผนที่หรือลากหมุดเพื่อปรับตำแหน่งหอพักให้แม่นยำ</p>
+
+                <div
+                  id="washer-dorm-edit-map"
+                  style={{
+                    height: '220px',
+                    width: '100%',
+                    borderRadius: '10px',
+                    border: '1px solid #cbd5e1',
+                    marginTop: '8px',
                     zIndex: 1
                   }}
                 ></div>
@@ -942,21 +1015,28 @@ export default function WasherInfoPage() {
             </div>
 
             <div className="modal-footer">
-              <button 
-                className="cancel-btn" 
+              <button
+                className="cancel-btn"
                 type="button"
                 onClick={() => setEditingDorm(null)}
                 disabled={isSavingDorm}
               >
                 ยกเลิก
               </button>
-              <button 
-                className="save-btn" 
+              <button
+                className="save-btn"
                 type="button"
                 onClick={handleSaveDormEdit}
                 disabled={isSavingDorm || !dormForm.Dormitory_name.trim()}
               >
-                {isSavingDorm ? "กำลังบันทึก..." : "บันทึกข้อมูลหอพัก"}
+                {isSavingDorm ? (
+                  <>
+                    <LoadingSpinner size="sm" light />
+                    <span>กำลังบันทึก...</span>
+                  </>
+                ) : (
+                  'บันทึกข้อมูลหอพัก'
+                )}
               </button>
             </div>
           </div>
