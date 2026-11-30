@@ -3,11 +3,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import '@/components/styles/report.css';
 
-import { collection, doc, updateDoc, query, where, getDocs, writeBatch, documentId } from 'firebase/firestore'; 
+import { collection, doc, updateDoc, query, where, getDocs, getDoc, writeBatch, documentId, runTransaction, serverTimestamp } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
 import { useOwnerData } from '@/services/OwnerDataContext';
 import LoadingSpinner from '@/components/LoadingSpinner';
-import { WasherData, UserData, parseReportStatus } from '@/types/database';
+import { WasherData, UserData, parseReportStatus, READY, MAINTENANCE, washerStatusOf } from '@/types/database';
 import { chunkArray } from '@/lib/dormitoryUtils';
 
 interface ReportItem {
@@ -102,7 +102,7 @@ export default function ReportPage() {
       const dormData = dormMap.get(data.Dormitory_ID);
       const userData = data.User_ID ? userMap.get(data.User_ID) : null;
       const washerData = washerMap.get(data.Washer_ID);
-      const ts = data.Report_timestamp || data.created_at;
+      const ts = data.created_at || data.Report_timestamp;
 
       const userName = userData?.User_name || 'ไม่ระบุชื่อ';
       const userPhone = userData?.User_phone || 'ไม่ระบุเบอร์โทร';
@@ -131,19 +131,30 @@ export default function ReportPage() {
   }, [rawReports, dormMap, userMap, washerMap]);
 
   const handleUpdateStatus = async (report: ReportItem) => {
-    const confirmMsg = `คุณต้องการทำรายการนี้ว่า 'ดำเนินการแก้ไขแล้ว' ใช่หรือไม่?\n(เครื่อง: ${report.washerName} จะเปลี่ยนเป็นพร้อมใช้งาน)`;
+    const confirmMsg = `คุณต้องการทำรายการนี้ว่า 'ดำเนินการแก้ไขแล้ว' ใช่หรือไม่?`;
 
     if (window.confirm(confirmMsg)) {
       try {
         const reportRef = doc(db, 'REPORT', report.id);
         await updateDoc(reportRef, {
-          Report_status: '1'
+          Report_status: 'success',
+          updated_at: serverTimestamp()
         });
 
+        // เปลี่ยน Washer_status เป็น 0 เฉพาะเมื่อสถานะปัจจุบันเป็น 2 (ปิดปรับปรุง)
         if (report.washerId) {
           const washerRef = doc(db, 'WASHER', report.washerId);
-          await updateDoc(washerRef, {
-            Washer_status: '0'
+          await runTransaction(db, async (tx) => {
+            const wSnap = await tx.get(washerRef);
+            if (wSnap.exists()) {
+              const currentStatus = washerStatusOf(wSnap.data()?.Washer_status);
+              if (currentStatus === MAINTENANCE) {
+                tx.update(washerRef, {
+                  Washer_status: READY,
+                  updated_at: serverTimestamp()
+                });
+              }
+            }
           });
         }
 
@@ -237,17 +248,33 @@ export default function ReportPage() {
     const selectedList = reports.filter(r => selectedReportIds.includes(r.id) && r.status === 'pending');
     if (selectedList.length === 0) return;
 
-    if (window.confirm(`คุณต้องการทำรายการที่เลือก (${selectedList.length} รายการ) ว่า 'ดำเนินการแก้ไขแล้ว' ใช่หรือไม่?\n(เครื่องซักผ้าที่เกี่ยวข้องจะเปลี่ยนเป็นพร้อมใช้งาน)`)) {
+    if (window.confirm(`คุณต้องการทำรายการที่เลือก (${selectedList.length} รายการ) ว่า 'ดำเนินการแก้ไขแล้ว' ใช่หรือไม่?`)) {
       try {
+        const washerIds = Array.from(new Set(selectedList.map(r => r.washerId).filter(Boolean)));
+        const washerDocs = await Promise.all(
+          washerIds.map(id => getDoc(doc(db, 'WASHER', id)))
+        );
+
         const batch = writeBatch(db);
         
         selectedList.forEach(report => {
           const reportRef = doc(db, 'REPORT', report.id);
-          batch.update(reportRef, { Report_status: '1' });
-          
-          if (report.washerId) {
-            const washerRef = doc(db, 'WASHER', report.washerId);
-            batch.update(washerRef, { Washer_status: '0' });
+          batch.update(reportRef, { 
+            Report_status: 'success',
+            updated_at: serverTimestamp() 
+          });
+        });
+
+        // เปลี่ยน Washer_status เป็น 0 เฉพาะเมื่อสถานะปัจจุบันเป็น 2 (ปิดปรับปรุง)
+        washerDocs.forEach(wSnap => {
+          if (wSnap.exists()) {
+            const currentStatus = washerStatusOf(wSnap.data()?.Washer_status);
+            if (currentStatus === MAINTENANCE) {
+              batch.update(wSnap.ref, { 
+                Washer_status: READY,
+                updated_at: serverTimestamp() 
+              });
+            }
           }
         });
 

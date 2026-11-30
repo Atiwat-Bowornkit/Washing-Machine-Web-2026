@@ -5,10 +5,11 @@ import '@/components/styles/dashboard.css';
 import '@/components/styles/washer_info.css';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 
-import { doc, updateDoc } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useOwnerData } from '@/services/OwnerDataContext';
-import { WasherData, UsageHistoryData, parseWasherStatus, parseReportStatus, formatWasherStatusLabel } from '@/types/database';
+import { WasherData, UsageHistoryData, parseWasherStatus, parseReportStatus, formatWasherStatusLabel, READY, BUSY, MAINTENANCE, OFFLINE, washerStatusOf } from '@/types/database';
+import { setMaintenance } from '@/lib/dormitoryUtils';
 
 type AnalyticsPeriod = 'today' | '7days' | 'month' | 'year' | 'custom';
 
@@ -30,20 +31,25 @@ const getUsageDate = (item: UsageHistoryData): Date | null => {
   return isNaN(d.getTime()) ? null : d;
 };
 
-// ตัวช่วยคำนวณพลังงานไฟฟ้า (kWh) จาก Wh หรือค่ามาตรฐาน
+// ตัวช่วยคำนวณพลังงานไฟฟ้า (kWh) จาก Wh จริง (ถ้าไม่มีค่าเซนเซอร์ให้คืนค่า 0)
 const getUsageEnergy = (item: UsageHistoryData): number => {
-  if (typeof item.energy_Wh === 'number' && !isNaN(item.energy_Wh)) {
+  if (typeof item.energy_Wh === 'number' && !isNaN(item.energy_Wh) && item.energy_Wh > 0) {
     return Number((item.energy_Wh / 1000).toFixed(2));
   }
-  return 0.35; // ค่าเฉลี่ยมาตรฐาน 0.35 kWh ต่อรอบ
+  return 0;
 };
 
-// ตัวช่วยคำนวณปริมาณน้ำ (ลิตร) จาก total_water_L หรือค่ามาตรฐาน
+// ตัวช่วยคำนวณปริมาณน้ำ (ลิตร) จาก total_water_L จริง (ถ้าไม่มีค่าเซนเซอร์ให้คืนค่า 0)
 const getUsageWater = (item: UsageHistoryData): number => {
-  if (typeof item.total_water_L === 'number' && !isNaN(item.total_water_L)) {
+  if (typeof item.total_water_L === 'number' && !isNaN(item.total_water_L) && item.total_water_L > 0) {
     return item.total_water_L;
   }
-  return 45; // ค่าเฉลี่ยมาตรฐาน 45 ลิตรต่อรอบ
+  return 0;
+};
+
+const hasSensorData = (item: UsageHistoryData): boolean => {
+  return (typeof item.energy_Wh === 'number' && !isNaN(item.energy_Wh) && item.energy_Wh > 0) ||
+         (typeof item.total_water_L === 'number' && !isNaN(item.total_water_L) && item.total_water_L > 0);
 };
 
 export default function DashboardPage() {
@@ -79,24 +85,31 @@ export default function DashboardPage() {
     const isReportedBroken = brokenWasherIds.has(washer.id);
     const currentParsed = isReportedBroken ? 'maintenance' : parseWasherStatus(washer.Washer_status);
     if (currentParsed === 'busy') {
-      alert("ไม่สามารถปิดปรับปรุงได้ขณะเครื่องกำลังทำงาน");
+      alert("ไม่สามารถเปลี่ยนสถานะได้ขณะเครื่องกำลังทำงาน");
       return;
     }
-    // ถ้าปิดปรับปรุงอยู่ ("2" หรือมีปัญหาแจ้งซ่อม) -> ให้เปิดใช้งาน ("0")
-    // ถ้าสถานะอื่น ("0") -> ให้ปิดปรับปรุง ("2")
-    const newDbStatus = currentParsed === 'maintenance' ? '0' : '2';
-    const confirmMsg = newDbStatus === '2' 
+    if (currentParsed === 'offline') {
+      alert("ไม่สามารถเปลี่ยนสถานะได้ขณะเครื่องขาดการเชื่อมต่อ (ออฟไลน์)");
+      return;
+    }
+
+    const nextOn = currentParsed !== 'maintenance';
+
+    if (nextOn && (washer.Queue_count ?? 0) > 0) {
+      const proceed = window.confirm(`เครื่องนี้มีผู้ใช้รอคิวอยู่ ${washer.Queue_count} คิว คุณแน่ใจหรือไม่ว่าต้องการปิดปรับปรุง?`);
+      if (!proceed) return;
+    }
+
+    const confirmMsg = nextOn 
       ? `คุณต้องการปิดปรับปรุง ${washer.Washer_name} ใช่หรือไม่?`
       : `คุณต้องการเปิดใช้งาน ${washer.Washer_name} ใช่หรือไม่?`;
 
     if (window.confirm(confirmMsg)) {
       try {
-        await updateDoc(doc(db, 'WASHER', washer.id), {
-          Washer_status: newDbStatus
-        });
-      } catch (error) {
+        await setMaintenance(washer.id, nextOn);
+      } catch (error: any) {
         console.error("Error updating status:", error);
-        alert("ไม่สามารถอัปเดตสถานะได้");
+        alert(error?.message || "ไม่สามารถอัปเดตสถานะได้");
       }
     }
   };
@@ -137,6 +150,38 @@ export default function DashboardPage() {
     });
   }, [usageHistory, selectedWasherFilter, selectedDormFilter, washerDormMap]);
 
+  const periodScopedUsages = useMemo(() => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
+    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    const startOf7Days = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0);
+
+    return scopedUsages.filter(u => {
+      const d = getUsageDate(u);
+      if (!d) return false;
+
+      if (analyticsPeriod === 'today') {
+        return d >= startOfToday && d <= endOfToday;
+      }
+      if (analyticsPeriod === '7days') {
+        return d >= startOf7Days && d <= endOfToday;
+      }
+      if (analyticsPeriod === 'month') {
+        return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+      }
+      if (analyticsPeriod === 'year') {
+        return d.getFullYear() === now.getFullYear();
+      }
+      if (analyticsPeriod === 'custom') {
+        if (!analyticsStartDate || !analyticsEndDate) return false;
+        const start = new Date(analyticsStartDate + 'T00:00:00');
+        const end = new Date(analyticsEndDate + 'T23:59:59');
+        return d >= start && d <= end;
+      }
+      return true;
+    });
+  }, [scopedUsages, analyticsPeriod, analyticsStartDate, analyticsEndDate]);
+
   const analyticsTrendData = useMemo(() => {
     const now = new Date();
 
@@ -153,7 +198,7 @@ export default function DashboardPage() {
       const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
       const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
 
-      scopedUsages.forEach(u => {
+      periodScopedUsages.forEach(u => {
         const d = getUsageDate(u);
         if (d && d >= startOfToday && d <= endOfToday) {
           const hour = d.getHours();
@@ -185,7 +230,7 @@ export default function DashboardPage() {
         });
       }
 
-      scopedUsages.forEach(u => {
+      periodScopedUsages.forEach(u => {
         const d = getUsageDate(u);
         if (!d) return;
         buckets.forEach(b => {
@@ -217,7 +262,7 @@ export default function DashboardPage() {
         { name: 'สัปดาห์ 4', revenue: 0, usage: 0, energy: 0, water: 0 },
       ];
 
-      scopedUsages.forEach(u => {
+      periodScopedUsages.forEach(u => {
         const d = getUsageDate(u);
         if (d && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) {
           const dateNum = d.getDate();
@@ -247,7 +292,7 @@ export default function DashboardPage() {
         name: m, revenue: 0, usage: 0, energy: 0, water: 0
       }));
 
-      scopedUsages.forEach(u => {
+      periodScopedUsages.forEach(u => {
         const d = getUsageDate(u);
         if (d && d.getFullYear() === now.getFullYear()) {
           const mIndex = d.getMonth();
@@ -277,7 +322,7 @@ export default function DashboardPage() {
         curr.setDate(curr.getDate() + 1);
       }
 
-      scopedUsages.forEach(u => {
+      periodScopedUsages.forEach(u => {
         const d = getUsageDate(u);
         if (d && d >= start && d <= end) {
           const label = `${d.getDate()}/${d.getMonth() + 1}`;
@@ -301,7 +346,7 @@ export default function DashboardPage() {
     return [
       { name: 'ไม่มีข้อมูล', revenue: 0, usage: 0, energy: 0, water: 0 }
     ];
-  }, [scopedUsages, analyticsPeriod, analyticsStartDate, analyticsEndDate]);
+  }, [periodScopedUsages, analyticsPeriod, analyticsStartDate, analyticsEndDate]);
 
   const analyticsTotals = useMemo(
     () => analyticsTrendData.reduce(
@@ -316,6 +361,10 @@ export default function DashboardPage() {
     [analyticsTrendData]
   );
 
+  const sensorUsageCount = useMemo(() => {
+    return periodScopedUsages.filter(hasSensorData).length;
+  }, [periodScopedUsages]);
+
   const scopedPendingReports = useMemo(() => {
     if (selectedWasherFilter) return brokenWasherIds.has(selectedWasherFilter) ? 1 : 0;
     if (selectedDormFilter) {
@@ -327,29 +376,27 @@ export default function DashboardPage() {
   }, [brokenWasherIds, pendingReports, selectedDormFilter, selectedWasherFilter, washers]);
 
   const scopedTimeSlotData = useMemo(() => {
-    const slots = [
-      { name: '00:00-06:00', usage: 0 },
-      { name: '06:00-12:00', usage: 0 },
-      { name: '12:00-18:00', usage: 0 },
-      { name: '18:00-24:00', usage: 0 },
-    ];
+    const slots = Array.from({ length: 24 }, (_, i) => ({
+      name: `${String(i).padStart(2, '0')}:00`,
+      usage: 0,
+      hour: i,
+    }));
 
-    scopedUsages.forEach(u => {
+    periodScopedUsages.forEach(u => {
       const d = getUsageDate(u);
       if (!d) return;
       const hour = d.getHours();
-      if (hour >= 0 && hour < 6) slots[0].usage += 1;
-      else if (hour >= 6 && hour < 12) slots[1].usage += 1;
-      else if (hour >= 12 && hour < 18) slots[2].usage += 1;
-      else slots[3].usage += 1;
+      if (hour >= 0 && hour < 24) {
+        slots[hour].usage += 1;
+      }
     });
 
     return slots;
-  }, [scopedUsages]);
+  }, [periodScopedUsages]);
 
   const washerRevenueData = useMemo(() => {
     const revenueByWasher = new Map<string, number>();
-    scopedUsages.forEach(u => {
+    periodScopedUsages.forEach(u => {
       const prev = revenueByWasher.get(u.Washer_ID) || 0;
       revenueByWasher.set(u.Washer_ID, prev + (Number(u.UsageHistory_price) || 0));
     });
@@ -358,7 +405,7 @@ export default function DashboardPage() {
       name: washer.Washer_name || 'เครื่องซักผ้า',
       revenue: revenueByWasher.get(washer.id) || 0,
     }));
-  }, [visibleWashers, scopedUsages]);
+  }, [visibleWashers, periodScopedUsages]);
 
   const selectedDormName = selectedDormFilter ? dormNames.get(selectedDormFilter) : '';
   const selectedWasherName = selectedWasherFilter
@@ -492,7 +539,9 @@ export default function DashboardPage() {
             <div className="stat-icon icon-energy"><i className="fa-solid fa-bolt"></i></div>
           </div>
           <p className="stat-value">{analyticsTotals.energy.toLocaleString()} <small>kWh</small></p>
-          <div className="stat-footer"><span>หน่วยไฟฟ้ารวมโดยประมาณ</span></div>
+          <div className="stat-footer">
+            <span>มีข้อมูลเซนเซอร์ {sensorUsageCount} จาก {analyticsTotals.usage} รอบ</span>
+          </div>
         </div>
 
         <div className="stat-card analytics-stat-card">
@@ -501,7 +550,9 @@ export default function DashboardPage() {
             <div className="stat-icon icon-water"><i className="fa-solid fa-droplet"></i></div>
           </div>
           <p className="stat-value">{analyticsTotals.water.toLocaleString()} <small>ลิตร</small></p>
-          <div className="stat-footer"><span>ปริมาณน้ำรวมโดยประมาณ</span></div>
+          <div className="stat-footer">
+            <span>มีข้อมูลเซนเซอร์ {sensorUsageCount} จาก {analyticsTotals.usage} รอบ</span>
+          </div>
         </div>
 
         <div className="stat-card analytics-stat-card">
@@ -738,7 +789,7 @@ export default function DashboardPage() {
             <div>
               <span className="analytics-card-kicker usage">POPULAR TIME</span>
               <h2>ช่วงเวลาที่มีการใช้บริการ</h2>
-              <p>จำนวนครั้งแบ่งตามช่วงเวลาในหนึ่งวัน</p>
+              <p>จำนวนครั้งแบ่งตามช่วงเวลา 1 ชั่วโมง ตามตัวกรองที่เลือก</p>
             </div>
             <span className="analytics-unit-chip usage">ครั้ง</span>
           </div>
@@ -746,14 +797,29 @@ export default function DashboardPage() {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={scopedTimeSlotData} margin={{ top: 12, right: 16, left: 2, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#e2e8f0" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12, fontWeight: 600 }} dy={8} />
+                <XAxis 
+                  dataKey="name" 
+                  axisLine={false} 
+                  tickLine={false} 
+                  interval="preserveStartEnd"
+                  tick={{ fill: '#64748b', fontSize: 11, fontWeight: 500 }} 
+                  dy={8} 
+                />
                 <YAxis allowDecimals={false} axisLine={false} tickLine={false} width={42} tick={{ fill: '#64748b', fontSize: 12 }} />
                 <Tooltip
                   cursor={{ fill: '#ecfdf5' }}
                   contentStyle={{ borderRadius: '12px', border: '1px solid #d1fae5', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
                   formatter={value => [`${Number(value || 0).toLocaleString()} ครั้ง`, 'จำนวนการใช้งาน']}
+                  labelFormatter={label => {
+                    const startHour = parseInt(String(label).split(':')[0], 10);
+                    if (!isNaN(startHour)) {
+                      const nextHour = (startHour + 1) % 24;
+                      return `ช่วงเวลา ${String(startHour).padStart(2, '0')}:00 - ${String(nextHour).padStart(2, '0')}:00 น.`;
+                    }
+                    return String(label);
+                  }}
                 />
-                <Bar dataKey="usage" fill="#10b981" radius={[8, 8, 0, 0]} maxBarSize={64} isAnimationActive={false} />
+                <Bar dataKey="usage" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={32} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>

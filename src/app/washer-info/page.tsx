@@ -3,12 +3,12 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import '@/components/styles/washer_info.css';
-import { doc, updateDoc, GeoPoint } from 'firebase/firestore';
+import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useOwnerData } from '@/services/OwnerDataContext';
 import LoadingSpinner from '@/components/LoadingSpinner';
-import { WasherData, DormitoryData, parseWasherStatus, formatWasherStatusLabel } from '@/types/database';
-import { extractCoordinates } from '@/lib/dormitoryUtils';
+import { WasherData, DormitoryData, WasherBrandData, parseWasherStatus, formatWasherStatusLabel, READY, BUSY, MAINTENANCE, OFFLINE, washerStatusOf } from '@/types/database';
+import { extractCoordinates, fetchWasherBrandsMap, setMaintenance } from '@/lib/dormitoryUtils';
 
 export default function WasherInfoPage() {
   const { dorms, washers, washerTypes, loading, updateDormLocally } = useOwnerData();
@@ -21,14 +21,19 @@ export default function WasherInfoPage() {
 
   // State for Editing Washer
   const [editingWasher, setEditingWasher] = useState<WasherData | null>(null);
+  const [washerBrands, setWasherBrands] = useState<Map<string, WasherBrandData>>(new Map());
   const [editForm, setEditForm] = useState({
     Washer_name: '',
     Washer_type_id: '',
-    Washer_type: '',
+    Washer_Brand_ID: '',
     Washer_price: ''
   });
   const [isSavingWasher, setIsSavingWasher] = useState(false);
   const [washerModalError, setWasherModalError] = useState('');
+
+  useEffect(() => {
+    fetchWasherBrandsMap().then(setWasherBrands);
+  }, []);
 
   // State for Editing Dormitory
   const mapRef = useRef<any>(null);
@@ -242,17 +247,25 @@ export default function WasherInfoPage() {
     setIsSavingDorm(true);
     try {
       const dormRef = doc(db, 'DORMITORY', editingDorm.id);
-      const hasCoords = dormForm.Dormitory_lat !== null && dormForm.Dormitory_lng !== null;
-      const locationGeoPoint = hasCoords ? new GeoPoint(Number(dormForm.Dormitory_lat), Number(dormForm.Dormitory_lng)) : null;
+      const hasCoords = dormForm.Dormitory_lat !== null && 
+                        dormForm.Dormitory_lng !== null && 
+                        !isNaN(Number(dormForm.Dormitory_lat)) && 
+                        !isNaN(Number(dormForm.Dormitory_lng));
 
-      const updateData = {
+      const updateData: Record<string, any> = {
         Dormitory_name: dormForm.Dormitory_name.trim(),
         Dormitory_address: dormForm.Dormitory_address.trim(),
         Dormitory_image_url: dormForm.Dormitory_image_url.trim() || null,
-        Dormitory_location: locationGeoPoint,
-        Dormitory_lat: dormForm.Dormitory_lat,
-        Dormitory_lng: dormForm.Dormitory_lng
+        updated_at: serverTimestamp()
       };
+
+      // เขียน Dormitory_location: {lat, lng} เฉพาะเมื่อมีพิกัดใหม่ที่ถูกต้อง ห้ามเขียนทับด้วย null
+      if (hasCoords) {
+        updateData.Dormitory_location = {
+          lat: Number(dormForm.Dormitory_lat),
+          lng: Number(dormForm.Dormitory_lng)
+        };
+      }
 
       await updateDoc(dormRef, updateData);
 
@@ -273,19 +286,32 @@ export default function WasherInfoPage() {
 
   const toggleStatus = async (washer: WasherData) => {
     const currentParsed = parseWasherStatus(washer.Washer_status);
-    const newDbStatus = currentParsed === 'maintenance' ? '0' : '2';
-    const confirmMsg = newDbStatus === '2' 
+    if (currentParsed === 'busy') {
+      alert("ไม่สามารถเปลี่ยนสถานะได้ขณะเครื่องกำลังทำงาน");
+      return;
+    }
+    if (currentParsed === 'offline') {
+      alert("ไม่สามารถเปลี่ยนสถานะได้ขณะเครื่องขาดการเชื่อมต่อ (ออฟไลน์)");
+      return;
+    }
+
+    const nextOn = currentParsed !== 'maintenance';
+
+    if (nextOn && (washer.Queue_count ?? 0) > 0) {
+      const proceed = window.confirm(`เครื่องนี้มีผู้ใช้รอคิวอยู่ ${washer.Queue_count} คิว คุณแน่ใจหรือไม่ว่าต้องการปิดปรับปรุง?`);
+      if (!proceed) return;
+    }
+
+    const confirmMsg = nextOn 
       ? `คุณต้องการปิดปรับปรุง ${washer.Washer_name} ใช่หรือไม่?`
       : `คุณต้องการเปิดใช้งาน ${washer.Washer_name} ใช่หรือไม่?`;
 
     if (window.confirm(confirmMsg)) {
       try {
-        await updateDoc(doc(db, 'WASHER', washer.id), {
-          Washer_status: newDbStatus
-        });
-      } catch (error) {
+        await setMaintenance(washer.id, nextOn);
+      } catch (error: any) {
         console.error("Error updating status:", error);
-        alert("ไม่สามารถอัปเดตสถานะได้");
+        alert(error?.message || "ไม่สามารถอัปเดตสถานะได้");
       }
     }
   };
@@ -301,7 +327,7 @@ export default function WasherInfoPage() {
     setEditForm({
       Washer_name: washer.Washer_name || '',
       Washer_type_id: matchedByName,
-      Washer_type: washer.Washer_type || 'ฝาหน้า',
+      Washer_Brand_ID: washer.Washer_Brand_ID || '',
       Washer_price: washer.Washer_price?.toString() || '30'
     });
   };
@@ -322,18 +348,20 @@ export default function WasherInfoPage() {
     setIsSavingWasher(true);
     try {
       const washerRef = doc(db, 'WASHER', editingWasher.id);
-      const selectedType = editForm.Washer_type_id ? washerTypes.get(editForm.Washer_type_id) : null;
-      await updateDoc(washerRef, {
+      const updatePayload: Record<string, any> = {
         Washer_name: editForm.Washer_name.trim(),
-        ...(selectedType ? {
-          Washer_Type_ID: selectedType.id,
-          Washer_type_ID: selectedType.id,
-          Washer_type: selectedType.Type_name,
-        } : {
-          Washer_type: editForm.Washer_type,
-        }),
-        Washer_price: numericPrice
-      });
+        Washer_price: numericPrice,
+        updated_at: serverTimestamp()
+      };
+
+      if (editForm.Washer_type_id) {
+        updatePayload.Washer_Type_ID = editForm.Washer_type_id;
+      }
+      if (editForm.Washer_Brand_ID) {
+        updatePayload.Washer_Brand_ID = editForm.Washer_Brand_ID;
+      }
+
+      await updateDoc(washerRef, updatePayload);
 
       setEditingWasher(null);
     } catch (error) {
@@ -764,41 +792,27 @@ export default function WasherInfoPage() {
 
               <div className="form-row-2">
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">ประเภทเครื่อง</label>
-                  {washerTypes.size > 0 ? (
-                    <select
-                      className="form-input"
-                      value={editForm.Washer_type_id}
-                      onChange={(e) => {
-                        const selectedId = e.target.value;
-                        const typeObj = washerTypes.get(selectedId);
-                        setEditForm({
-                          ...editForm,
-                          Washer_type_id: selectedId,
-                          Washer_type: typeObj?.Type_name || editForm.Washer_type,
-                          Washer_price: typeObj ? typeObj.Default_price.toString() : editForm.Washer_price
-                        });
-                      }}
-                    >
-                      {!editForm.Washer_type_id && (
-                        <option value="">{editForm.Washer_type || 'เลือกประเภทเครื่อง'}</option>
-                      )}
-                      {Array.from(washerTypes.values()).map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.Type_name} ({t.Capacity_kg} กก.)
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <select
-                      className="form-input"
-                      value={editForm.Washer_type}
-                      onChange={(e) => setEditForm({ ...editForm, Washer_type: e.target.value })}
-                    >
-                      <option value="ฝาหน้า">ฝาหน้า</option>
-                      <option value="ฝาบน">ฝาบน</option>
-                    </select>
-                  )}
+                  <label className="form-label">ประเภทเครื่องซักผ้า</label>
+                  <select
+                    className="form-input"
+                    value={editForm.Washer_type_id}
+                    onChange={(e) => {
+                      const selectedId = e.target.value;
+                      const typeObj = washerTypes.get(selectedId);
+                      setEditForm({
+                        ...editForm,
+                        Washer_type_id: selectedId,
+                        Washer_price: typeObj ? typeObj.Default_price.toString() : editForm.Washer_price
+                      });
+                    }}
+                  >
+                    <option value="">เลือกประเภทเครื่องซักผ้า</option>
+                    {Array.from(washerTypes.values()).map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.Type_name} ({t.Capacity_kg} กก.)
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className="form-group" style={{ marginBottom: 0 }}>
@@ -817,6 +831,22 @@ export default function WasherInfoPage() {
                     placeholder="30"
                   />
                 </div>
+              </div>
+
+              <div className="form-group" style={{ marginTop: '16px' }}>
+                <label className="form-label">แบรนด์เครื่องซักผ้า</label>
+                <select
+                  className="form-input"
+                  value={editForm.Washer_Brand_ID}
+                  onChange={(e) => setEditForm({ ...editForm, Washer_Brand_ID: e.target.value })}
+                >
+                  <option value="">เลือกแบรนด์เครื่องซักผ้า (ถ้ามี)</option>
+                  {Array.from(washerBrands.values()).map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.Brand_name}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

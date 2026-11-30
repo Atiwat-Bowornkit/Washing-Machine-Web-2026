@@ -25,6 +25,7 @@ export default function NavbarLayout({ children }: NavbarLayoutProps) {
   const adminMenuItems = [
     { name: 'Admin Dashboard', path: '/admin/dashboard', icon: 'fa-gauge-high' },
     { name: 'Manage Admins', path: '/admin/admins', icon: 'fa-user-shield' },
+    { name: 'Profile', path: '/admin/profile', icon: 'fa-user' },
   ];
 
   const menuItems = isAdmin ? adminMenuItems : ownerMenuItems;
@@ -70,9 +71,9 @@ export default function NavbarLayout({ children }: NavbarLayoutProps) {
             <span className="nav-user-name">
               {displayName}
             </span>
-            <Link href="/profile" className="nav-profile-link" title="คลิกเพื่อดูข้อมูลโปรไฟล์">
+            <Link href={isAdmin ? "/admin/profile" : "/profile"} className="nav-profile-link" title="คลิกเพื่อดูข้อมูลโปรไฟล์">
               <img 
-                src={user?.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName)}&background=random&size=80`} 
+                src={(ownerData as any)?.Owner_image_url || (adminData as any)?.Admin_image_url || (ownerData as any)?.photoURL || user?.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName)}&background=random&size=80`} 
                 alt="Profile"
                 className="nav-avatar"
               />

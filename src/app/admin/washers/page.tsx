@@ -2,15 +2,16 @@
 
 import React, { useState, useEffect } from 'react';
 import '@/components/styles/report.css';
-import { collection, onSnapshot, doc, addDoc, deleteDoc, getDocs, updateDoc, serverTimestamp } from 'firebase/firestore'; 
+import { collection, onSnapshot, doc, setDoc, deleteDoc, getDocs, updateDoc, serverTimestamp, query, where } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
-import { WasherData, DormitoryData, WasherTypeData, parseWasherStatus, formatWasherStatusLabel } from '@/types/database';
-import { fetchWasherTypesMap } from '@/lib/dormitoryUtils';
+import { WasherData, DormitoryData, WasherTypeData, WasherBrandData, parseWasherStatus, formatWasherStatusLabel, READY, BUSY, MAINTENANCE, washerStatusOf } from '@/types/database';
+import { fetchWasherTypesMap, fetchWasherBrandsMap } from '@/lib/dormitoryUtils';
 
 export default function ManageWashersAdminPage() {
   const [washers, setWashers] = useState<WasherData[]>([]);
   const [dorms, setDorms] = useState<DormitoryData[]>([]);
   const [washerTypes, setWasherTypes] = useState<Map<string, WasherTypeData>>(new Map());
+  const [washerBrands, setWasherBrands] = useState<Map<string, WasherBrandData>>(new Map());
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingWasher, setEditingWasher] = useState<WasherData | null>(null);
@@ -18,8 +19,11 @@ export default function ManageWashersAdminPage() {
   // Form State
   const [formData, setFormData] = useState({
     Washer_name: '',
+    Washer_number: '',
+    Washer_duration: '45',
+    Washer_location: 'ชั้น 1',
     Washer_Type_ID: '',
-    Washer_type: 'ฝาหน้า',
+    Washer_Brand_ID: '',
     Washer_price: '30',
     Dormitory_ID: '',
     Washer_status: '0'
@@ -34,14 +38,18 @@ export default function ManageWashersAdminPage() {
       setLoading(false);
     });
 
-    // Fetch Dorms for dropdown & washer types
+    // Fetch Dorms, washer types & brands
     const fetchAuxData = async () => {
       const snap = await getDocs(collection(db, 'DORMITORY'));
       const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as DormitoryData));
       setDorms(list);
 
-      const typesMap = await fetchWasherTypesMap();
+      const [typesMap, brandsMap] = await Promise.all([
+        fetchWasherTypesMap(),
+        fetchWasherBrandsMap()
+      ]);
       setWasherTypes(typesMap);
+      setWasherBrands(brandsMap);
     };
 
     fetchAuxData();
@@ -52,10 +60,14 @@ export default function ManageWashersAdminPage() {
   const openAddModal = () => {
     setEditingWasher(null);
     const firstType = Array.from(washerTypes.values())[0];
+    const firstBrand = Array.from(washerBrands.values())[0];
     setFormData({
       Washer_name: '',
+      Washer_number: '',
+      Washer_duration: '45',
+      Washer_location: 'ชั้น 1',
       Washer_Type_ID: firstType?.id || '',
-      Washer_type: firstType?.Type_name || 'ฝาหน้า',
+      Washer_Brand_ID: firstBrand?.id || '',
       Washer_price: firstType?.Default_price?.toString() || '30',
       Dormitory_ID: dorms[0]?.id || '',
       Washer_status: '0'
@@ -66,14 +78,18 @@ export default function ManageWashersAdminPage() {
   const openEditModal = (washer: WasherData) => {
     setEditingWasher(washer);
     const typeId = washer.Washer_Type_ID || washer.Washer_type_ID || '';
+    const brandId = washer.Washer_Brand_ID || '';
     const typeInfo = washerTypes.get(typeId);
     setFormData({
       Washer_name: washer.Washer_name || '',
+      Washer_number: washer.Washer_number || '',
+      Washer_duration: washer.Washer_duration ? washer.Washer_duration.toString() : '45',
+      Washer_location: washer.Washer_location || 'ชั้น 1',
       Washer_Type_ID: typeId,
-      Washer_type: typeInfo?.Type_name || washer.Washer_type || 'ฝาหน้า',
+      Washer_Brand_ID: brandId,
       Washer_price: washer.Washer_price?.toString() || typeInfo?.Default_price?.toString() || '30',
       Dormitory_ID: washer.Dormitory_ID || '',
-      Washer_status: washer.Washer_status?.toString() || '0'
+      Washer_status: washerStatusOf(washer.Washer_status).toString()
     });
     setIsModalOpen(true);
   };
@@ -90,30 +106,63 @@ export default function ManageWashersAdminPage() {
       if (editingWasher) {
         // Update
         const washerRef = doc(db, "WASHER", editingWasher.id);
-        await updateDoc(washerRef, {
-          Washer_name: formData.Washer_name,
-          Washer_Type_ID: formData.Washer_Type_ID || null,
-          Washer_type_ID: formData.Washer_Type_ID || null,
-          Washer_type: formData.Washer_type,
+        const currentStatus = washerStatusOf(editingWasher.Washer_status);
+        const targetStatus = Number(formData.Washer_status);
+
+        if (targetStatus !== currentStatus && currentStatus === BUSY) {
+          alert('ห้ามเปลี่ยนสถานะเครื่องตอนกำลังซัก');
+          setIsSubmitting(false);
+          return;
+        }
+
+        const updatePayload: Record<string, any> = {
+          Washer_name: formData.Washer_name.trim(),
+          Washer_number: formData.Washer_number.trim() || '01',
           Washer_price: Number(formData.Washer_price),
+          Washer_duration: Number(formData.Washer_duration || 45),
+          Washer_location: formData.Washer_location.trim() || 'ชั้น 1',
           Dormitory_ID: formData.Dormitory_ID,
-          Washer_status: formData.Washer_status || '0',
           updated_at: serverTimestamp()
-        });
+        };
+
+        if (formData.Washer_Type_ID) updatePayload.Washer_Type_ID = formData.Washer_Type_ID;
+        if (formData.Washer_Brand_ID) updatePayload.Washer_Brand_ID = formData.Washer_Brand_ID;
+        if (targetStatus !== currentStatus) {
+          updatePayload.Washer_status = targetStatus;
+        }
+
+        await updateDoc(washerRef, updatePayload);
         alert('อัปเดตข้อมูลเครื่องซักผ้าสำเร็จ');
       } else {
-        // Create
-        await addDoc(collection(db, "WASHER"), {
-          Washer_name: formData.Washer_name,
-          Washer_Type_ID: formData.Washer_Type_ID || null,
-          Washer_type_ID: formData.Washer_Type_ID || null,
-          Washer_type: formData.Washer_type,
-          Washer_price: Number(formData.Washer_price),
-          Washer_status: '0',
+        // Create ตามแม่แบบ Firebase มาตรฐาน
+        const ref = doc(collection(db, "WASHER"));
+        const type = washerTypes.get(formData.Washer_Type_ID);
+        await setDoc(ref, {
+          Washer_ID: ref.id,
+          Washer_name: formData.Washer_name.trim(),
+          Washer_number: formData.Washer_number.trim() || '01',
+          Washer_price: Number(formData.Washer_price ?? type?.Default_price ?? 30),
+          Washer_duration: Number(formData.Washer_duration || 45),
+          Washer_status: 0,
+          Washer_command: 0,
+          Washer_location: formData.Washer_location.trim() || 'ชั้น 1',
           Dormitory_ID: formData.Dormitory_ID,
+          Washer_Type_ID: formData.Washer_Type_ID || null,
+          Washer_Brand_ID: formData.Washer_Brand_ID || null,
+          Queue_count: 0,
+          Clothes_detected: false,
           created_at: serverTimestamp(),
           updated_at: serverTimestamp()
         });
+
+        // อัปเดต DORMITORY.Washer_count = จำนวนเครื่องที่ไม่ใช่ปิดปรับปรุง
+        const dormWashersSnap = await getDocs(query(collection(db, 'WASHER'), where('Dormitory_ID', '==', formData.Dormitory_ID)));
+        const activeCount = dormWashersSnap.docs.filter(d => washerStatusOf(d.data().Washer_status) !== MAINTENANCE).length;
+        await updateDoc(doc(db, 'DORMITORY', formData.Dormitory_ID), {
+          Washer_count: activeCount,
+          updated_at: serverTimestamp()
+        });
+
         alert('เพิ่มเครื่องซักผ้าสำเร็จ');
       }
       setIsModalOpen(false);
@@ -127,6 +176,16 @@ export default function ManageWashersAdminPage() {
   };
 
   const handleDeleteWasher = async (washer: WasherData) => {
+    // ป้องกันการลบเครื่อง ESP32 จริง
+    if (washer.id === '9RQXPbPJWmp9GGpsFQUw' || washer.Washer_ID === '9RQXPbPJWmp9GGpsFQUw') {
+      alert('เครื่องนี้ผูกกับบอร์ด ESP32 จริง (9RQXPbPJWmp9GGpsFQUw) ห้ามลบเด็ดขาด');
+      return;
+    }
+    if (washerStatusOf(washer.Washer_status) === BUSY) {
+      alert('เครื่องกำลังทำงาน (ซักผ้าอยู่) ห้ามลบเครื่องซักผ้าขณะกำลังซัก');
+      return;
+    }
+
     if (window.confirm(`คุณต้องการลบเครื่องซักผ้า ${washer.Washer_name} ใช่หรือไม่?`)) {
       try {
         await deleteDoc(doc(db, 'WASHER', washer.id));
@@ -234,14 +293,44 @@ export default function ManageWashersAdminPage() {
             
             <form onSubmit={handleSaveWasher}>
               <div className="modal-body">
-                <div className="form-group">
-                  <label className="form-label">ชื่อ/หมายเลขเครื่อง</label>
-                  <input 
-                    type="text" required className="form-input"
-                    value={formData.Washer_name} onChange={e => setFormData({...formData, Washer_name: e.target.value})}
-                    placeholder="เช่น เครื่องที่ 1"
-                  />
+                <div style={{ display: 'flex', gap: '12px' }}>
+                  <div className="form-group" style={{ flex: 2 }}>
+                    <label className="form-label">ชื่อเครื่องซักผ้า</label>
+                    <input 
+                      type="text" required className="form-input"
+                      value={formData.Washer_name} onChange={e => setFormData({...formData, Washer_name: e.target.value})}
+                      placeholder="เช่น เครื่องที่ 1"
+                    />
+                  </div>
+                  <div className="form-group" style={{ flex: 1 }}>
+                    <label className="form-label">รหัสเครื่องบน QR</label>
+                    <input 
+                      type="text" required className="form-input"
+                      value={formData.Washer_number} onChange={e => setFormData({...formData, Washer_number: e.target.value})}
+                      placeholder="เช่น 01"
+                    />
+                  </div>
                 </div>
+
+                <div style={{ display: 'flex', gap: '12px' }}>
+                  <div className="form-group" style={{ flex: 1 }}>
+                    <label className="form-label">เวลาซัก (นาที)</label>
+                    <input 
+                      type="number" step="any" required className="form-input"
+                      value={formData.Washer_duration} onChange={e => setFormData({...formData, Washer_duration: e.target.value})}
+                      placeholder="45"
+                    />
+                  </div>
+                  <div className="form-group" style={{ flex: 1 }}>
+                    <label className="form-label">ตำแหน่งในหอพัก</label>
+                    <input 
+                      type="text" className="form-input"
+                      value={formData.Washer_location} onChange={e => setFormData({...formData, Washer_location: e.target.value})}
+                      placeholder="เช่น ชั้น 1 โซน A"
+                    />
+                  </div>
+                </div>
+
                 <div className="form-group">
                   <label className="form-label">ติดตั้งที่หอพัก</label>
                   <select 
@@ -266,20 +355,29 @@ export default function ManageWashersAdminPage() {
                         setFormData({
                           ...formData, 
                           Washer_Type_ID: selectedId,
-                          Washer_type: typeObj?.Type_name || 'ฝาหน้า',
                           Washer_price: typeObj ? typeObj.Default_price.toString() : formData.Washer_price
                         });
                       }}
                     >
-                      {washerTypes.size === 0 && (
-                        <>
-                          <option value="front">ฝาหน้า</option>
-                          <option value="top">ฝาบน</option>
-                        </>
-                      )}
+                      <option value="">-- เลือกประเภท --</option>
                       {Array.from(washerTypes.values()).map(t => (
                         <option key={t.id} value={t.id}>
                           {t.Type_name} ({t.Capacity_kg} กก.) - เริ่มต้น ฿{t.Default_price}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group" style={{ flex: 1 }}>
+                    <label className="form-label">แบรนด์เครื่องซักผ้า</label>
+                    <select 
+                      className="form-input"
+                      value={formData.Washer_Brand_ID} 
+                      onChange={e => setFormData({ ...formData, Washer_Brand_ID: e.target.value })}
+                    >
+                      <option value="">-- เลือกแบรนด์ --</option>
+                      {Array.from(washerBrands.values()).map(b => (
+                        <option key={b.id} value={b.id}>
+                          {b.Brand_name}
                         </option>
                       ))}
                     </select>
