@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import '@/components/styles/report.css';
-import { collection, onSnapshot, doc, addDoc, deleteDoc, getDocs, updateDoc, query, where } from 'firebase/firestore'; 
+import { collection, onSnapshot, doc, getDocs, updateDoc, query, where, writeBatch, setDoc, serverTimestamp } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
 import { DormitoryData, OwnerData } from '@/types/database';
 
@@ -61,45 +61,60 @@ export default function ManageDormsPage() {
 
     try {
       if (editingDorm) {
-        // Update DORMITORY
+        // Update DORMITORY และ OWNER_SHIP ใน Batch เดียวกัน ไม่เขียน Owner_ID ลง DORMITORY
+        const batch = writeBatch(db);
         const dormRef = doc(db, "DORMITORY", editingDorm.id);
-        await updateDoc(dormRef, {
-          Dormitory_name: formData.Dormitory_name,
-          Dormitory_address: formData.Dormitory_address,
-          Owner_ID: formData.Owner_ID
+        batch.update(dormRef, {
+          Dormitory_name: formData.Dormitory_name.trim(),
+          Dormitory_address: formData.Dormitory_address.trim(),
+          updated_at: serverTimestamp()
         });
 
-        // Sync OWNER_SHIP
+        // ลบ OWNER_SHIP เดิมของหอนี้ แล้วสร้างด้วย doc ID = Owner_ID_Dormitory_ID ตามมาตรฐาน
         const ownershipQ = query(collection(db, "OWNER_SHIP"), where("Dormitory_ID", "==", editingDorm.id));
         const ownershipSnap = await getDocs(ownershipQ);
-        if (!ownershipSnap.empty) {
-          await updateDoc(doc(db, "OWNER_SHIP", ownershipSnap.docs[0].id), {
-            Owner_ID: formData.Owner_ID
-          });
-        } else {
-          await addDoc(collection(db, "OWNER_SHIP"), {
-            Owner_ID: formData.Owner_ID,
-            Dormitory_ID: editingDorm.id,
-            role: 'owner'
-          });
-        }
+        ownershipSnap.forEach(d => batch.delete(d.ref));
 
+        const ownershipId = `${formData.Owner_ID}_${editingDorm.id}`;
+        const newOwnershipRef = doc(db, "OWNER_SHIP", ownershipId);
+        batch.set(newOwnershipRef, {
+          Ownership_ID: ownershipId,
+          Owner_ID: formData.Owner_ID,
+          Dormitory_ID: editingDorm.id,
+          share_percentage: 100,
+          role: 'owner',
+          created_at: serverTimestamp(),
+          updated_at: serverTimestamp()
+        });
+
+        await batch.commit();
         alert('อัปเดตข้อมูลหอพักสำเร็จ');
       } else {
-        // Create DORMITORY
-        const dormDocRef = await addDoc(collection(db, "DORMITORY"), {
-          Dormitory_name: formData.Dormitory_name,
-          Dormitory_address: formData.Dormitory_address,
-          Owner_ID: formData.Owner_ID
+        // Create DORMITORY + OWNER_SHIP ใน writeBatch เดียวกัน
+        const batch = writeBatch(db);
+        const dormDocRef = doc(collection(db, "DORMITORY"));
+
+        batch.set(dormDocRef, {
+          Dormitory_ID: dormDocRef.id,
+          Dormitory_name: formData.Dormitory_name.trim(),
+          Dormitory_address: formData.Dormitory_address.trim(),
+          created_at: serverTimestamp(),
+          updated_at: serverTimestamp()
         });
 
-        // Create OWNER_SHIP
-        await addDoc(collection(db, "OWNER_SHIP"), {
+        const ownershipId = `${formData.Owner_ID}_${dormDocRef.id}`;
+        const ownershipRef = doc(db, "OWNER_SHIP", ownershipId);
+        batch.set(ownershipRef, {
+          Ownership_ID: ownershipId,
           Owner_ID: formData.Owner_ID,
           Dormitory_ID: dormDocRef.id,
-          role: 'owner'
+          share_percentage: 100,
+          role: 'owner',
+          created_at: serverTimestamp(),
+          updated_at: serverTimestamp()
         });
 
+        await batch.commit();
         alert('เพิ่มหอพักสำเร็จ');
       }
       setIsModalOpen(false);
@@ -114,9 +129,27 @@ export default function ManageDormsPage() {
   };
 
   const handleDeleteDorm = async (dorm: DormitoryData) => {
+    // ตรวจสอบว่ายังมีเครื่องซักผ้าอยู่ในหอพักหรือไม่
+    try {
+      const washersSnap = await getDocs(query(collection(db, 'WASHER'), where('Dormitory_ID', '==', dorm.id)));
+      if (!washersSnap.empty) {
+        alert(`ไม่สามารถลบหอพักได้ เนื่องจากยังมีเครื่องซักผ้าอยู่ในหอพักนี้ (${washersSnap.size} เครื่อง) กรุณาย้ายหรือลบเครื่องก่อน`);
+        return;
+      }
+    } catch (checkErr) {
+      console.error("Error checking dorm washers:", checkErr);
+    }
+
     if (window.confirm(`คุณต้องการลบหอพัก ${dorm.Dormitory_name} ใช่หรือไม่?`)) {
       try {
-        await deleteDoc(doc(db, 'DORMITORY', dorm.id));
+        const batch = writeBatch(db);
+        batch.delete(doc(db, 'DORMITORY', dorm.id));
+
+        // ลบ OWNER_SHIP ของหอนั้นด้วย
+        const ownershipSnap = await getDocs(query(collection(db, 'OWNER_SHIP'), where('Dormitory_ID', '==', dorm.id)));
+        ownershipSnap.forEach(d => batch.delete(d.ref));
+
+        await batch.commit();
         alert('ลบข้อมูลสำเร็จ');
       } catch (error) {
         console.error("Error deleting dorm:", error);

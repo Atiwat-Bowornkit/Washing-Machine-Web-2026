@@ -5,12 +5,12 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import '@/components/styles/dashboard.css';
 import '@/components/styles/report.css'; 
-import { collection, query, where, doc, updateDoc, deleteDoc, onSnapshot, addDoc, setDoc, GeoPoint, serverTimestamp, getCountFromServer } from 'firebase/firestore';
+import { collection, query, where, doc, updateDoc, deleteDoc, onSnapshot, addDoc, setDoc, getDocs, writeBatch, serverTimestamp, getCountFromServer } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
 import LoadingSpinner from '@/components/LoadingSpinner';
 import { adminCreateAccount } from '@/services/auth';
-import { OwnerData, DormitoryData, WasherData, WasherTypeData, parseWasherStatus, formatWasherStatusLabel } from '@/types/database';
+import { OwnerData, DormitoryData, WasherData, WasherTypeData, parseWasherStatus, formatWasherStatusLabel, BUSY, MAINTENANCE, washerStatusOf } from '@/types/database';
 import { fetchOwnerDormitoryIds, fetchDormitoriesByIds, extractCoordinates, fetchWasherTypesMap } from '@/lib/dormitoryUtils';
 
 type ViewLevel = 'owners' | 'dorms' | 'washers';
@@ -422,32 +422,43 @@ export default function AdminDashboardPage() {
             updated_at: serverTimestamp()
           });
         } else if (editType === 'dorms' && editItem) {
-          const hasCoords = !!(formData.lat && formData.lng);
-          const locationGeoPoint = hasCoords ? new GeoPoint(Number(formData.lat), Number(formData.lng)) : null;
-          const dormPatch = {
-            Dormitory_name: formData.name, 
-            Dormitory_address: formData.address,
+          const hasCoords = !!(formData.lat && formData.lng && !isNaN(Number(formData.lat)) && !isNaN(Number(formData.lng)));
+          const dormPatch: Record<string, any> = {
+            Dormitory_name: formData.name.trim(), 
+            Dormitory_address: formData.address.trim(),
             Dormitory_image_url: formData.image.trim() || null,
-            Dormitory_location: locationGeoPoint,
-            Dormitory_lat: formData.lat ? Number(formData.lat) : null,
-            Dormitory_lng: formData.lng ? Number(formData.lng) : null,
-          };
-
-          await updateDoc(doc(db, "DORMITORY", editItem.id), {
-            ...dormPatch,
             updated_at: serverTimestamp()
-          });
+          };
+          if (hasCoords) {
+            dormPatch.Dormitory_location = {
+              lat: Number(formData.lat),
+              lng: Number(formData.lng)
+            };
+            dormPatch.Dormitory_lat = Number(formData.lat);
+            dormPatch.Dormitory_lng = Number(formData.lng);
+          }
+
+          await updateDoc(doc(db, "DORMITORY", editItem.id), dormPatch);
           setDorms(prev => prev.map(d => d.id === editItem.id ? { ...d, ...dormPatch } : d));
         } else if (editType === 'washers' && editItem) {
-          await updateDoc(doc(db, "WASHER", editItem.id), {
-            Washer_name: formData.name, 
-            Washer_Type_ID: formData.type_id || null,
-            Washer_type_ID: formData.type_id || null,
-            Washer_type: formData.type, 
+          const currentStatus = washerStatusOf((editItem as WasherData).Washer_status);
+          const targetStatus = Number(formData.status || 0);
+
+          if (targetStatus !== currentStatus && currentStatus === BUSY) {
+            alert('ห้ามเปลี่ยนสถานะเครื่องตอนกำลังซัก');
+            setIsSubmitting(false);
+            return;
+          }
+
+          const updatePayload: Record<string, any> = {
+            Washer_name: formData.name.trim(), 
             Washer_price: Number(formData.price), 
-            Washer_status: formData.status || '0',
             updated_at: serverTimestamp()
-          });
+          };
+          if (formData.type_id) updatePayload.Washer_Type_ID = formData.type_id;
+          if (targetStatus !== currentStatus) updatePayload.Washer_status = targetStatus;
+
+          await updateDoc(doc(db, "WASHER", editItem.id), updatePayload);
         }
         alert('บันทึกการแก้ไขสำเร็จ');
       } else {
@@ -463,39 +474,67 @@ export default function AdminDashboardPage() {
             updated_at: serverTimestamp()
           });
         } else if (editType === 'dorms' && selectedOwner) {
-          const hasCoords = !!(formData.lat && formData.lng);
-          const locationGeoPoint = hasCoords ? new GeoPoint(Number(formData.lat), Number(formData.lng)) : null;
+          const hasCoords = !!(formData.lat && formData.lng && !isNaN(Number(formData.lat)) && !isNaN(Number(formData.lng)));
+          const batch = writeBatch(db);
+          const dormDocRef = doc(collection(db, "DORMITORY"));
 
-          const dormDocRef = await addDoc(collection(db, "DORMITORY"), {
-            Dormitory_name: formData.name,
-            Dormitory_address: formData.address,
-            Owner_ID: selectedOwner.id,
+          const dormData: Record<string, any> = {
+            Dormitory_ID: dormDocRef.id,
+            Dormitory_name: formData.name.trim(),
+            Dormitory_address: formData.address.trim(),
             Dormitory_image_url: formData.image.trim() || null,
-            Dormitory_location: locationGeoPoint,
-            Dormitory_lat: formData.lat ? Number(formData.lat) : null,
-            Dormitory_lng: formData.lng ? Number(formData.lng) : null,
             created_at: serverTimestamp(),
             updated_at: serverTimestamp()
-          });
+          };
+          if (hasCoords) {
+            dormData.Dormitory_location = {
+              lat: Number(formData.lat),
+              lng: Number(formData.lng)
+            };
+            dormData.Dormitory_lat = Number(formData.lat);
+            dormData.Dormitory_lng = Number(formData.lng);
+          }
+          batch.set(dormDocRef, dormData);
 
-          // บันทึกลง OWNER_SHIP ด้วย
-          await addDoc(collection(db, "OWNER_SHIP"), {
+          // บันทึกลง OWNER_SHIP ด้วย ID = Owner_ID_Dormitory_ID
+          const ownershipId = `${selectedOwner.id}_${dormDocRef.id}`;
+          batch.set(doc(db, "OWNER_SHIP", ownershipId), {
+            Ownership_ID: ownershipId,
             Owner_ID: selectedOwner.id,
             Dormitory_ID: dormDocRef.id,
+            share_percentage: 100,
             role: 'owner',
             created_at: serverTimestamp(),
             updated_at: serverTimestamp()
           });
+
+          await batch.commit();
         } else if (editType === 'washers' && selectedDorm) {
-          await addDoc(collection(db, "WASHER"), {
-            Washer_name: formData.name,
-            Washer_Type_ID: formData.type_id || null,
-            Washer_type_ID: formData.type_id || null,
-            Washer_type: formData.type,
-            Washer_price: Number(formData.price),
-            Washer_status: '0',
+          const ref = doc(collection(db, "WASHER"));
+          const type = washerTypes.get(formData.type_id);
+          await setDoc(ref, {
+            Washer_ID: ref.id,
+            Washer_name: formData.name.trim(),
+            Washer_number: '01',
+            Washer_price: Number(formData.price ?? type?.Default_price ?? 30),
+            Washer_duration: 45,
+            Washer_status: 0,
+            Washer_command: 0,
+            Washer_location: 'ชั้น 1',
             Dormitory_ID: selectedDorm.id,
+            Washer_Type_ID: formData.type_id || null,
+            Washer_Brand_ID: null,
+            Queue_count: 0,
+            Clothes_detected: false,
             created_at: serverTimestamp(),
+            updated_at: serverTimestamp()
+          });
+
+          // อัปเดต DORMITORY.Washer_count
+          const dormWashersSnap = await getDocs(query(collection(db, 'WASHER'), where('Dormitory_ID', '==', selectedDorm.id)));
+          const activeCount = dormWashersSnap.docs.filter(d => washerStatusOf(d.data().Washer_status) !== MAINTENANCE).length;
+          await updateDoc(doc(db, 'DORMITORY', selectedDorm.id), {
+            Washer_count: activeCount,
             updated_at: serverTimestamp()
           });
         }
@@ -516,16 +555,48 @@ export default function AdminDashboardPage() {
   };
 
   const handleDelete = async (item: OwnerData | DormitoryData | WasherData, type: ViewLevel) => {
+    // ตรวจสอบเงื่อนไขป้องกันการลบตามกฎความปลอดภัย
+    if (type === 'owners') {
+      const ownerId = item.id || (item as OwnerData).Owner_ID;
+      const ownershipSnap = await getDocs(query(collection(db, 'OWNER_SHIP'), where('Owner_ID', '==', ownerId)));
+      if (!ownershipSnap.empty) {
+        alert(`ไม่สามารถลบเจ้าของหอพักได้ เนื่องจากยังมีหอพักในความดูแล (${ownershipSnap.size} หอพัก) กรุณาย้ายหรือลบหอพักก่อน`);
+        return;
+      }
+    } else if (type === 'dorms') {
+      const washersSnap = await getDocs(query(collection(db, 'WASHER'), where('Dormitory_ID', '==', item.id)));
+      if (!washersSnap.empty) {
+        alert(`ไม่สามารถลบหอพักได้ เนื่องจากยังมีเครื่องซักผ้าอยู่ในหอพักนี้ (${washersSnap.size} เครื่อง) กรุณาย้ายหรือลบเครื่องก่อน`);
+        return;
+      }
+    } else if (type === 'washers') {
+      const washer = item as WasherData;
+      if (washer.id === '9RQXPbPJWmp9GGpsFQUw' || washer.Washer_ID === '9RQXPbPJWmp9GGpsFQUw') {
+        alert('เครื่องนี้ผูกกับบอร์ด ESP32 จริง (9RQXPbPJWmp9GGpsFQUw) ห้ามลบเด็ดขาด');
+        return;
+      }
+      if (washerStatusOf(washer.Washer_status) === BUSY) {
+        alert('เครื่องกำลังทำงาน (ซักผ้าอยู่) ห้ามลบเครื่องซักผ้าขณะกำลังซัก');
+        return;
+      }
+    }
+
     const name = type === 'owners' ? (item as OwnerData).Owner_name : 
                  type === 'dorms' ? (item as DormitoryData).Dormitory_name : (item as WasherData).Washer_name;
     const confirmMsg = type === 'owners' ? `ลบเจ้าของ ${name}?` : 
                        type === 'dorms' ? `ลบหอพัก ${name}?` : `ลบเครื่อง ${name}?`;
     if (window.confirm(confirmMsg)) {
       try {
-        const collectionName = type === 'owners' ? 'OWNER' : type === 'dorms' ? 'DORMITORY' : 'WASHER';
-        await deleteDoc(doc(db, collectionName, item.id));
         if (type === 'dorms') {
+          const batch = writeBatch(db);
+          batch.delete(doc(db, 'DORMITORY', item.id));
+          const ownershipSnap = await getDocs(query(collection(db, 'OWNER_SHIP'), where('Dormitory_ID', '==', item.id)));
+          ownershipSnap.forEach(d => batch.delete(d.ref));
+          await batch.commit();
           setDorms(prev => prev.filter(d => d.id !== item.id));
+        } else {
+          const collectionName = type === 'owners' ? 'OWNER' : 'WASHER';
+          await deleteDoc(doc(db, collectionName, item.id));
         }
         refreshStats();
         alert('ลบข้อมูลสำเร็จ');

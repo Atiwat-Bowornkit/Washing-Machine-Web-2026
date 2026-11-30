@@ -44,7 +44,7 @@ export default function HistoryUsagePage() {
 
   const history = useMemo<HistoryItem[]>(() => {
     const items = usageHistory.map(data => {
-      const ts = data.UsageHistory_timestamp || data.created_at;
+      const ts = data.created_at || data.UsageHistory_timestamp;
       return {
         id: data.id,
         washerName: washerNameMap.get(data.Washer_ID) || 'ไม่ระบุเครื่อง',

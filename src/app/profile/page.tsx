@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/services/AuthContext";
 import { useOwnerData } from "@/services/OwnerDataContext";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { updateProfile } from "firebase/auth";
 import { reauthenticateAndChangePassword } from "@/services/auth";
+import { compressImageToDataUrl } from "@/lib/imageUtils";
 import { OwnerData, AdminData, parseWasherStatus } from "@/types/database";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import "@/components/styles/profile.css";
@@ -53,15 +56,28 @@ function PasswordField({
 }
 
 export default function ProfilePage() {
+  const router = useRouter();
   const { user, ownerData, adminData, isAdmin, loading: authLoading } = useAuth();
   const { dorms, washers, brokenWasherIds, loading: ownerDataLoading } = useOwnerData();
   const [profile, setProfile] = useState<OwnerData | AdminData | null>(null);
+
+  // Redirect Admin to /admin/profile
+  useEffect(() => {
+    if (!authLoading && isAdmin) {
+      router.replace("/admin/profile");
+    }
+  }, [authLoading, isAdmin, router]);
 
   // Modal state
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isEditingPassword, setIsEditingPassword] = useState(false);
 
   // Profile & password saving state
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const [imageUrlInput, setImageUrlInput] = useState("");
+  const [showUrlInput, setShowUrlInput] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [profileForm, setProfileForm] = useState({ name: "", tel: "", address: "" });
   const [passwordForm, setPasswordForm] = useState({
@@ -158,6 +174,16 @@ export default function ProfilePage() {
   const openEditModal = () => {
     setModalError("");
     setFeedback(null);
+    setSelectedImageFile(null);
+    setImageUrlInput("");
+    setShowUrlInput(false);
+    setImagePreviewUrl(
+      (profile as OwnerData)?.Owner_image_url ||
+      (profile as AdminData)?.Admin_image_url ||
+      profile?.photoURL ||
+      user?.photoURL ||
+      null
+    );
     setProfileForm({
       name: displayName === "ไม่ระบุชื่อ" ? "" : displayName,
       tel: displayTel,
@@ -167,6 +193,33 @@ export default function ProfilePage() {
     setShowPwd({ current: false, next: false, confirm: false });
     setIsEditingPassword(false);
     setIsEditModalOpen(true);
+  };
+
+  const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 10 * 1024 * 1024) {
+      setModalError("ขนาดรูปภาพต้องไม่เกิน 10 MB");
+      return;
+    }
+
+    if (!file.type.startsWith("image/")) {
+      setModalError("กรุณาเลือกไฟล์รูปภาพที่ถูกต้อง (PNG, JPG, JPEG, WebP)");
+      return;
+    }
+
+    setModalError("");
+    try {
+      // Compress and convert to compact Data URL immediately (Client-side)
+      const dataUrl = await compressImageToDataUrl(file, 256, 0.82);
+      setSelectedImageFile(file);
+      setImagePreviewUrl(dataUrl);
+      setImageUrlInput("");
+    } catch (compressErr) {
+      console.error("Compression error:", compressErr);
+      setModalError("ไม่สามารถประมวลผลรูปภาพได้ กรุณาลองใหม่อีกครั้ง");
+    }
   };
 
   const handleSaveModal = async (e: React.FormEvent) => {
@@ -206,6 +259,34 @@ export default function ProfilePage() {
     setModalError("");
     setIsSaving(true);
     try {
+      let newPhotoURL =
+        (profile as OwnerData)?.Owner_image_url ||
+        (profile as AdminData)?.Admin_image_url ||
+        profile?.photoURL ||
+        user?.photoURL ||
+        "";
+
+      // If user provided a custom image URL or compressed image Data URL
+      if (imageUrlInput.trim()) {
+        newPhotoURL = imageUrlInput.trim();
+      } else if (imagePreviewUrl && imagePreviewUrl.startsWith("data:image/")) {
+        newPhotoURL = imagePreviewUrl;
+      }
+
+      if (newPhotoURL) {
+        try {
+          if (!newPhotoURL.startsWith("data:") || newPhotoURL.length < 2000) {
+            await updateProfile(user, { photoURL: newPhotoURL, displayName: finalName });
+          } else {
+            await updateProfile(user, { displayName: finalName });
+          }
+        } catch (authProfileErr) {
+          console.warn("Could not sync photoURL to Firebase Auth (stored in Firestore instead):", authProfileErr);
+        }
+      } else {
+        await updateProfile(user, { displayName: finalName });
+      }
+
       if (wantsPasswordChange) {
         try {
           await reauthenticateAndChangePassword(user, currentPassword, newPassword);
@@ -233,22 +314,26 @@ export default function ProfilePage() {
       }
 
       const docRef = doc(db, isAdmin ? "ADMIN" : "OWNER", currentData.id);
-      const updateData = isAdmin
+      const updateData: Record<string, unknown> = isAdmin
         ? {
             Admin_name: finalName,
             Admin_tel: profileForm.tel.trim(),
             Admin_address: profileForm.address.trim(),
+            ...(newPhotoURL ? { Admin_image_url: newPhotoURL, photoURL: newPhotoURL } : {}),
           }
         : {
             Owner_name: finalName,
             Owner_tel: profileForm.tel.trim(),
             Owner_address: profileForm.address.trim(),
+            ...(newPhotoURL ? { Owner_image_url: newPhotoURL, photoURL: newPhotoURL } : {}),
           };
 
       await updateDoc(docRef, updateData);
       setProfile((prev) => (prev ? ({ ...prev, ...updateData } as OwnerData | AdminData) : null));
       setIsEditModalOpen(false);
       setIsEditingPassword(false);
+      setSelectedImageFile(null);
+      setImageUrlInput("");
       setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
       setFeedback({
         type: "success",
@@ -305,6 +390,9 @@ export default function ProfilePage() {
             <div className="flex items-center gap-5 min-w-0">
               <img
                 src={
+                  (profile as OwnerData)?.Owner_image_url ||
+                  (profile as AdminData)?.Admin_image_url ||
+                  profile?.photoURL ||
                   user?.photoURL ||
                   `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName)}&background=f1f5f9&color=1e293b&size=160`
                 }
@@ -530,6 +618,88 @@ export default function ProfilePage() {
               )}
 
               <form onSubmit={handleSaveModal} className="space-y-4">
+                {/* Profile Picture */}
+                <div className="flex flex-col items-center justify-center pt-1 pb-2">
+                  <div
+                    className="relative group cursor-pointer"
+                    onClick={() => fileInputRef.current?.click()}
+                    title="คลิกเพื่อเลือกรูปโปรไฟล์ใหม่"
+                  >
+                    <img
+                      src={
+                        imagePreviewUrl ||
+                        (profile as OwnerData)?.Owner_image_url ||
+                        (profile as AdminData)?.Admin_image_url ||
+                        profile?.photoURL ||
+                        user?.photoURL ||
+                        `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName || "User")}&background=f1f5f9&color=1e293b&size=160`
+                      }
+                      alt="Profile Avatar Preview"
+                      className="w-24 h-24 rounded-full object-cover border-2 border-slate-200 shadow-sm bg-slate-100 group-hover:opacity-90 transition-opacity"
+                    />
+                    <div className="absolute inset-0 rounded-full bg-black/35 flex flex-col items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity">
+                      <i className="fa-solid fa-camera text-base" />
+                      <span className="text-[11px] font-medium mt-1">เปลี่ยนรูป</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-slate-900 text-white flex items-center justify-center border-2 border-white shadow hover:bg-slate-800 transition-colors cursor-pointer"
+                      title="เลือกรูปภาพใหม่"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        fileInputRef.current?.click();
+                      }}
+                    >
+                      <i className="fa-solid fa-camera text-[11px]" />
+                    </button>
+                  </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleImageSelect}
+                  />
+                  <div className="flex items-center gap-3 mt-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="text-xs text-blue-600 hover:text-blue-700 font-medium cursor-pointer transition-colors"
+                    >
+                      <i className="fa-solid fa-cloud-arrow-up mr-1" />
+                      เลือกรูปภาพจากเครื่อง
+                    </button>
+                    <span className="text-slate-300 text-xs">|</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowUrlInput(!showUrlInput)}
+                      className="text-xs text-slate-500 hover:text-slate-700 font-medium cursor-pointer transition-colors"
+                    >
+                      <i className="fa-solid fa-link mr-1" />
+                      {showUrlInput ? "ซ่อนช่องใส่ลิงก์" : "วางลิงก์รูปภาพ"}
+                    </button>
+                  </div>
+
+                  {showUrlInput && (
+                    <div className="w-full mt-2.5">
+                      <input
+                        type="url"
+                        value={imageUrlInput}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setImageUrlInput(val);
+                          if (val.trim()) {
+                            setImagePreviewUrl(val.trim());
+                            setSelectedImageFile(null);
+                          }
+                        }}
+                        placeholder="วางลิงก์รูปภาพ (เช่น https://example.com/photo.jpg)"
+                        className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-blue-400 focus:outline-none transition-colors"
+                      />
+                    </div>
+                  )}
+                </div>
+
                 <div className="flex flex-col gap-1.5">
                   <label className="text-sm font-medium text-slate-600">ชื่อ-นามสกุล</label>
                   <input

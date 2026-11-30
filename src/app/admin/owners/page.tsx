@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import '@/components/styles/report.css';
-import { collection, onSnapshot, doc, setDoc, query, updateDoc, deleteDoc } from 'firebase/firestore'; 
+import { collection, onSnapshot, doc, setDoc, query, updateDoc, deleteDoc, getDocs, where } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
 import { adminCreateAccount } from '@/services/auth';
 import { OwnerData } from '@/types/database';
@@ -93,7 +93,19 @@ export default function ManageOwnersPage() {
   };
 
   const handleDeleteOwner = async (owner: OwnerData) => {
-    if (window.confirm(`คุณต้องการลบเจ้าของหอพัก ${owner.Owner_name} ใช่หรือไม่? \n(หมายเหตุ: ข้อมูลหอพักและเครื่องซักผ้าของเจ้าของรายนี้อาจได้รับผลกระทบ)`)) {
+    // ห้ามลบเจ้าของถ้ายังมีหอพักในความดูแล
+    try {
+      const ownerId = owner.id || owner.Owner_ID;
+      const ownershipSnap = await getDocs(query(collection(db, 'OWNER_SHIP'), where('Owner_ID', '==', ownerId)));
+      if (!ownershipSnap.empty) {
+        alert(`ไม่สามารถลบเจ้าของหอพักได้ เนื่องจากยังมีหอพักในความดูแล (${ownershipSnap.size} หอพัก) กรุณาย้ายหรือลบหอพักก่อน`);
+        return;
+      }
+    } catch (checkErr) {
+      console.error("Error checking owner dorms:", checkErr);
+    }
+
+    if (window.confirm(`คุณต้องการลบเจ้าของหอพัก ${owner.Owner_name} ใช่หรือไม่?`)) {
       try {
         await deleteDoc(doc(db, 'OWNER', owner.id));
         alert('ลบข้อมูลสำเร็จ');
