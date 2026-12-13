@@ -218,6 +218,95 @@
     color: #991b1b;
 }
 
+.dorm-stat-badge.energy {
+    background-color: #ffedd5;
+    color: #b45309;
+}
+
+.dorm-stat-badge.water {
+    background-color: #e0f2fe;
+    color: #0369a1;
+}
+
+/* --- Utility Stat Cards inside Dorm Card (matches Dashboard Energy/Water cards) --- */
+.dorm-utility-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding-top: 12px;
+    border-top: 1px solid #f1f5f9;
+}
+
+.dorm-utility-card {
+    background-color: #ffffff;
+    border: 1px solid #dbeafe;
+    border-radius: 12px;
+    padding: 12px 14px;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+}
+
+.dorm-utility-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.dorm-utility-card-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #334155;
+    white-space: nowrap;
+}
+
+.dorm-utility-card-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    flex-shrink: 0;
+}
+
+.dorm-utility-card-icon.energy {
+    background-color: #ffedd5;
+    color: #d97706;
+}
+
+.dorm-utility-card-icon.water {
+    background-color: #e0f2fe;
+    color: #0284c7;
+}
+
+.dorm-utility-card-value {
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #1e293b;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.dorm-utility-card-value small {
+    font-size: 12px;
+    font-weight: 700;
+    color: #64748b;
+}
+
+.dorm-utility-card-footer {
+    margin-top: 6px;
+    font-size: 11px;
+    color: #64748b;
+    line-height: 1.35;
+}
+
 .dorm-card-btn {
     width: 100%;
     padding: 10px 16px;
@@ -388,6 +477,7 @@
 
 .washer-data-table {
     width: 100%;
+    min-width: 920px;
     border-collapse: collapse;
     text-align: left;
     font-size: 14px;
@@ -399,7 +489,7 @@
 }
 
 .washer-table-th {
-    padding: 14px 18px;
+    padding: 16px 24px;
     font-size: 13px;
     font-weight: 700;
     color: #475569;
@@ -420,7 +510,7 @@
 }
 
 .washer-table-td {
-    padding: 14px 18px;
+    padding: 16px 24px;
     color: #1e293b;
     vertical-align: middle;
     white-space: nowrap;

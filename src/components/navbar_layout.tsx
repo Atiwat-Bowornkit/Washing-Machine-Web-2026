@@ -17,6 +17,7 @@ export default function NavbarLayout({ children }: NavbarLayoutProps) {
   const ownerMenuItems = [
     { name: 'Dashboard', path: '/dashboard', icon: 'fa-chart-pie' },
     { name: 'Washer Info', path: '/washer-info', icon: 'fa-screwdriver-wrench' },
+    { name: 'Utility Usage', path: '/utility-usage', icon: 'fa-bolt' },
     { name: 'Report', path: '/report', icon: 'fa-circle-exclamation' },
     { name: 'History Usage', path: '/history_usage', icon: 'fa-history' },
     { name: 'Profile', path: '/profile', icon: 'fa-user' },
