@@ -10,8 +10,8 @@ import { db } from '@/lib/firebase';
 import { useAuth } from '@/services/AuthContext';
 import LoadingSpinner from '@/components/LoadingSpinner';
 import { adminCreateAccount } from '@/services/auth';
-import { OwnerData, DormitoryData, WasherData, WasherTypeData, parseWasherStatus, formatWasherStatusLabel, BUSY, MAINTENANCE, washerStatusOf } from '@/types/database';
-import { fetchOwnerDormitoryIds, fetchDormitoriesByIds, extractCoordinates, fetchWasherTypesMap } from '@/lib/dormitoryUtils';
+import { OwnerData, DormitoryData, WasherData, WasherTypeData, WasherBrandData, parseWasherStatus, formatWasherStatusLabel, BUSY, MAINTENANCE, washerStatusOf } from '@/types/database';
+import { fetchOwnerDormitoryIds, fetchDormitoriesByIds, extractCoordinates, fetchWasherTypesMap, fetchWasherBrandsMap } from '@/lib/dormitoryUtils';
 
 type ViewLevel = 'owners' | 'dorms' | 'washers';
 
@@ -30,6 +30,7 @@ export default function AdminDashboardPage() {
   const [dorms, setDorms] = useState<DormitoryData[]>([]);
   const [washers, setWashers] = useState<WasherData[]>([]);
   const [washerTypes, setWasherTypes] = useState<Map<string, WasherTypeData>>(new Map());
+  const [washerBrands, setWasherBrands] = useState<Map<string, WasherBrandData>>(new Map());
   const [dataLoading, setDataLoading] = useState(false);
 
   const mapRef = useRef<any>(null);
@@ -66,13 +67,15 @@ export default function AdminDashboardPage() {
     let cancelled = false;
     const initAdminMeta = async () => {
       try {
-        const [typesMap, dormsCount, washersCount] = await Promise.all([
+        const [typesMap, brandsMap, dormsCount, washersCount] = await Promise.all([
           fetchWasherTypesMap(),
+          fetchWasherBrandsMap(),
           getCountFromServer(collection(db, 'DORMITORY')),
           getCountFromServer(collection(db, 'WASHER')),
         ]);
         if (!cancelled) {
           setWasherTypes(typesMap);
+          setWasherBrands(brandsMap);
           setStats(prev => ({
             ...prev,
             totalDorms: dormsCount.data().count,
@@ -366,9 +369,11 @@ export default function AdminDashboardPage() {
     } else if (viewLevel === 'washers') {
       const typesList = Array.from(washerTypes.values());
       const firstType = typesList[0];
+      const firstBrand = Array.from(washerBrands.values())[0];
       setFormData({ 
         name: '', 
         type_id: firstType?.id || '',
+        brand_id: firstBrand?.id || '',
         type: firstType?.Type_name || 'ฝาหน้า', 
         price: firstType?.Default_price?.toString() || '30', 
         status: '0' 
@@ -401,6 +406,7 @@ export default function AdminDashboardPage() {
       setFormData({ 
         name: washer.Washer_name, 
         type_id: typeId,
+        brand_id: washer.Washer_Brand_ID || '',
         type: typeInfo?.Type_name || washer.Washer_type || 'ฝาหน้า', 
         price: washer.Washer_price?.toString() || typeInfo?.Default_price?.toString() || '30', 
         status: washer.Washer_status?.toString() || '0' 
@@ -456,6 +462,7 @@ export default function AdminDashboardPage() {
             updated_at: serverTimestamp()
           };
           if (formData.type_id) updatePayload.Washer_Type_ID = formData.type_id;
+          updatePayload.Washer_Brand_ID = formData.brand_id || null;
           if (targetStatus !== currentStatus) updatePayload.Washer_status = targetStatus;
 
           await updateDoc(doc(db, "WASHER", editItem.id), updatePayload);
@@ -523,7 +530,7 @@ export default function AdminDashboardPage() {
             Washer_location: 'ชั้น 1',
             Dormitory_ID: selectedDorm.id,
             Washer_Type_ID: formData.type_id || null,
-            Washer_Brand_ID: null,
+            Washer_Brand_ID: formData.brand_id || null,
             Queue_count: 0,
             Clothes_detected: false,
             created_at: serverTimestamp(),
@@ -1128,6 +1135,21 @@ export default function AdminDashboardPage() {
                           onChange={e => setFormData({ ...formData, price: e.target.value })}
                         />
                       </div>
+                    </div>
+                    <div className="form-group" style={{ marginBottom: modalMode === 'edit' ? '16px' : 0 }}>
+                      <label className="form-label">แบรนด์เครื่องซักผ้า</label>
+                      <select
+                        className="form-input"
+                        value={formData.brand_id || ''}
+                        onChange={e => setFormData({ ...formData, brand_id: e.target.value })}
+                      >
+                        <option value="">-- เลือกแบรนด์เครื่องซักผ้า --</option>
+                        {Array.from(washerBrands.values()).map(b => (
+                          <option key={b.id} value={b.id}>
+                            {b.Brand_name}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                     {modalMode === 'edit' && (
                       <div className="form-group" style={{ marginBottom: 0 }}>

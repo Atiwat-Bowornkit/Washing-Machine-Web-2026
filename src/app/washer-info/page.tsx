@@ -644,13 +644,24 @@ export default function WasherInfoPage() {
           {/* ตารางข้อมูลเครื่องซักผ้า */}
           <div className="washer-table-wrapper">
             <table className="washer-data-table">
+              <colgroup>
+                <col style={{ width: '6%' }} />
+                <col style={{ width: '15%' }} />
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '10%' }} />
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '16%' }} />
+                <col style={{ width: '20%' }} />
+              </colgroup>
               <thead className="washer-table-thead">
                 <tr>
-                  <th className="washer-table-th" style={{ width: '60px', textAlign: 'center' }}>ลำดับ</th>
+                  <th className="washer-table-th" style={{ textAlign: 'center' }}>ลำดับ</th>
                   <th className="washer-table-th">ชื่อเครื่องซักผ้า</th>
                   <th className="washer-table-th">ประเภท</th>
                   <th className="washer-table-th">ความจุ</th>
                   <th className="washer-table-th">ราคาเริ่มต้น</th>
+                  <th className="washer-table-th">แบรนด์</th>
                   <th className="washer-table-th">สถานะ</th>
                   <th className="washer-table-th" style={{ textAlign: 'center' }}>การดำเนินการ</th>
                 </tr>
@@ -658,14 +669,14 @@ export default function WasherInfoPage() {
               <tbody className="washer-table-tbody">
                 {currentDormWashers.length === 0 ? (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: '60px', color: '#64748b' }}>
+                    <td colSpan={8} style={{ textAlign: 'center', padding: '60px', color: '#64748b' }}>
                       <i className="fa-solid fa-soap text-3xl text-gray-300 mb-2 block"></i>
                       ยังไม่มีข้อมูลเครื่องซักผ้าในหอพักนี้
                     </td>
                   </tr>
                 ) : filteredWashers.length === 0 ? (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
+                    <td colSpan={8} style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
                       ไม่พบเครื่องซักผ้าที่ตรงกับเงื่อนไขการค้นหา
                     </td>
                   </tr>
@@ -678,6 +689,8 @@ export default function WasherInfoPage() {
                     const typeId = washer.Washer_Type_ID || washer.Washer_type_ID;
                     const typeInfo = typeId ? washerTypes.get(typeId) : null;
                     const capacity = typeInfo?.Capacity_kg ? `${typeInfo.Capacity_kg} kg` : '10 kg';
+                    const brandInfo = washer.Washer_Brand_ID ? washerBrands.get(washer.Washer_Brand_ID) : null;
+                    const brandName = brandInfo?.Brand_name || '-';
 
                     return (
                       <tr key={washer.id} className="washer-table-tr">
@@ -695,6 +708,9 @@ export default function WasherInfoPage() {
                         </td>
                         <td className="washer-table-td" style={{ fontWeight: '600', color: '#0f172a' }}>
                           ฿ {washer.Washer_price ?? 30}
+                        </td>
+                        <td className="washer-table-td">
+                          {brandName}
                         </td>
                         <td className="washer-table-td">
                           <span className={`status-pill ${statusKey}`}>

@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import '@/components/styles/dashboard.css';
 import '@/components/styles/washer_info.css';
-import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LabelList } from 'recharts';
 
 import { doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
@@ -633,7 +633,7 @@ export default function DashboardPage() {
           </div>
           <div className="analytics-comparison-chart">
             <ResponsiveContainer width="100%" height={360} minWidth={0}>
-              <BarChart data={washerRevenueData} margin={{ top: 12, right: 16, left: 2, bottom: 12 }}>
+              <BarChart data={washerRevenueData} margin={{ top: 24, right: 16, left: 2, bottom: 12 }}>
                 <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#e2e8f0" />
                 <XAxis
                   dataKey="name"
@@ -655,7 +655,17 @@ export default function DashboardPage() {
                   contentStyle={{ borderRadius: '12px', border: '1px solid #dbeafe', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
                   formatter={value => [`฿${Number(value || 0).toLocaleString()}`, 'รายได้']}
                 />
-                <Bar dataKey="revenue" fill="#3b82f6" radius={[8, 8, 0, 0]} maxBarSize={52} isAnimationActive={false} />
+                <Bar dataKey="revenue" fill="#3b82f6" radius={[8, 8, 0, 0]} maxBarSize={52} isAnimationActive={false}>
+                  <LabelList
+                    dataKey="revenue"
+                    position="top"
+                    formatter={(value) => {
+                      const num = Number(value || 0);
+                      return num > 0 ? `฿${num.toLocaleString()}` : '';
+                    }}
+                    style={{ fill: '#1d4ed8', fontSize: 11, fontWeight: 700 }}
+                  />
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -726,64 +736,6 @@ export default function DashboardPage() {
       </div>
 
       <section className="analytics-secondary-grid">
-        <article className="analytics-chart-card">
-          <div className="analytics-card-header">
-            <div>
-              <span className="analytics-card-kicker energy">ENERGY USAGE</span>
-              <h2>การใช้ไฟฟ้า</h2>
-              <p>หน่วยไฟฟ้าตามช่วงเวลาที่เลือก</p>
-            </div>
-            <span className="analytics-unit-chip energy">kWh</span>
-          </div>
-          <div className="analytics-chart-area">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={analyticsTrendData} margin={{ top: 12, right: 16, left: 2, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#e2e8f0" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} dy={8} />
-                <YAxis axisLine={false} tickLine={false} width={42} tick={{ fill: '#64748b', fontSize: 12 }} />
-                <Tooltip
-                  cursor={{ fill: '#fff7ed' }}
-                  contentStyle={{ borderRadius: '12px', border: '1px solid #fed7aa', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
-                  formatter={value => [`${Number(value || 0).toLocaleString()} kWh`, 'การใช้ไฟฟ้า']}
-                />
-                <Bar dataKey="energy" fill="#f59e0b" radius={[8, 8, 0, 0]} maxBarSize={48} isAnimationActive={false} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </article>
-
-        <article className="analytics-chart-card">
-          <div className="analytics-card-header">
-            <div>
-              <span className="analytics-card-kicker water">WATER USAGE</span>
-              <h2>การใช้น้ำ</h2>
-              <p>ปริมาณน้ำตามช่วงเวลาที่เลือก</p>
-            </div>
-            <span className="analytics-unit-chip water">ลิตร</span>
-          </div>
-          <div className="analytics-chart-area">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={analyticsTrendData} margin={{ top: 12, right: 16, left: 2, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#e2e8f0" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} dy={8} />
-                <YAxis 
-                  axisLine={false} 
-                  tickLine={false} 
-                  width={46} 
-                  tick={{ fill: '#64748b', fontSize: 12 }}
-                  tickFormatter={value => value >= 1000 ? `${(value / 1000).toFixed(1)}k` : value} 
-                />
-                <Tooltip
-                  cursor={{ fill: '#f0f9ff' }}
-                  contentStyle={{ borderRadius: '12px', border: '1px solid #bae6fd', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.12)' }}
-                  formatter={value => [`${Number(value || 0).toLocaleString()} ลิตร`, 'การใช้น้ำ']}
-                />
-                <Bar dataKey="water" fill="#0284c7" radius={[8, 8, 0, 0]} maxBarSize={48} isAnimationActive={false} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </article>
-
         <article className="analytics-chart-card popular-time-card">
           <div className="analytics-card-header">
             <div>
@@ -795,7 +747,7 @@ export default function DashboardPage() {
           </div>
           <div className="analytics-chart-area">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={scopedTimeSlotData} margin={{ top: 12, right: 16, left: 2, bottom: 4 }}>
+              <BarChart data={scopedTimeSlotData} margin={{ top: 24, right: 16, left: 2, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#e2e8f0" />
                 <XAxis 
                   dataKey="name" 
@@ -819,7 +771,17 @@ export default function DashboardPage() {
                     return String(label);
                   }}
                 />
-                <Bar dataKey="usage" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+                <Bar dataKey="usage" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={32} isAnimationActive={false}>
+                  <LabelList
+                    dataKey="usage"
+                    position="top"
+                    formatter={(value) => {
+                      const num = Number(value || 0);
+                      return num > 0 ? num.toLocaleString() : '';
+                    }}
+                    style={{ fill: '#047857', fontSize: 11, fontWeight: 700 }}
+                  />
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
