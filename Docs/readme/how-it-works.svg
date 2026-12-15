@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" width="1200" height="220" role="img" aria-label="เข้าสู่ระบบ → ดูแดชบอร์ด → จัดการเครื่องและหอพัก → ติดตามรายได้และงานแจ้งซ่อม">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#3b82f6"/>
+    </marker>
+  </defs>
+  <style>
+    .t{font-family:'IBM Plex Sans Thai','Noto Sans Thai','Segoe UI',Tahoma,sans-serif}
+    .card{fill:#f8fafc;stroke:#bfdbfe;stroke-width:2}
+    .num{fill:#2563eb}
+  </style>
+
+  <g class="t" text-anchor="middle">
+    <rect class="card" x="20" y="30" width="255" height="160" rx="16"/>
+    <circle class="num" cx="147" cy="62" r="18"/><text x="147" y="69" font-size="20" font-weight="700" fill="#fff">1</text>
+    <text x="147" y="110" font-size="24" font-weight="700" fill="#0f172a">เข้าสู่ระบบ</text>
+    <text x="147" y="142" font-size="17" fill="#475569">Email / Google</text>
+    <text x="147" y="166" font-size="17" fill="#475569">แยกสิทธิ์ Owner / Admin</text>
+
+    <rect class="card" x="320" y="30" width="255" height="160" rx="16"/>
+    <circle class="num" cx="447" cy="62" r="18"/><text x="447" y="69" font-size="20" font-weight="700" fill="#fff">2</text>
+    <text x="447" y="110" font-size="24" font-weight="700" fill="#0f172a">ดูแดชบอร์ด</text>
+    <text x="447" y="142" font-size="17" fill="#475569">สถานะเครื่องเรียลไทม์</text>
+    <text x="447" y="166" font-size="17" fill="#475569">กราฟรายได้ วัน/เดือน/ปี</text>
+
+    <rect class="card" x="620" y="30" width="255" height="160" rx="16"/>
+    <circle class="num" cx="747" cy="62" r="18"/><text x="747" y="69" font-size="20" font-weight="700" fill="#fff">3</text>
+    <text x="747" y="110" font-size="24" font-weight="700" fill="#0f172a">จัดการระบบ</text>
+    <text x="747" y="142" font-size="17" fill="#475569">Owner → หอพัก → เครื่อง</text>
+    <text x="747" y="166" font-size="17" fill="#475569">เพิ่ม / แก้ไขข้อมูล</text>
+
+    <rect class="card" x="920" y="30" width="260" height="160" rx="16"/>
+    <circle class="num" cx="1050" cy="62" r="18"/><text x="1050" y="69" font-size="20" font-weight="700" fill="#fff">4</text>
+    <text x="1050" y="110" font-size="24" font-weight="700" fill="#0f172a">ติดตามผล</text>
+    <text x="1050" y="142" font-size="17" fill="#475569">ประวัติการใช้งาน</text>
+    <text x="1050" y="166" font-size="17" fill="#475569">รับและปิดงานแจ้งซ่อม</text>
+  </g>
+
+  <g stroke="#3b82f6" stroke-width="3" fill="none" marker-end="url(#arr)">
+    <line x1="280" y1="110" x2="314" y2="110"/>
+    <line x1="580" y1="110" x2="614" y2="110"/>
+    <line x1="880" y1="110" x2="914" y2="110"/>
+  </g>
+</svg>
