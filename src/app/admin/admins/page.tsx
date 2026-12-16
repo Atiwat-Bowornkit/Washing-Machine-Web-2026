@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import '@/components/styles/report.css';
-import { collection, onSnapshot, doc, setDoc, query, deleteDoc, updateDoc } from 'firebase/firestore'; 
+import { collection, onSnapshot, doc, setDoc, query, deleteDoc, updateDoc, serverTimestamp } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
 import { adminCreateAccount } from '@/services/auth';
 import { useAuth } from '@/services/AuthContext';
@@ -62,20 +62,23 @@ export default function ManageAdminsPage() {
         // Update existing admin
         const adminRef = doc(db, "ADMIN", editingAdmin.id);
         await updateDoc(adminRef, {
-          Admin_name: formData.name,
-          Admin_tel: formData.phone,
-          Admin_address: formData.address
+          Admin_name: formData.name.trim(),
+          Admin_tel: formData.phone.trim(),
+          Admin_address: formData.address.trim(),
+          updated_at: serverTimestamp()
         });
         alert('อัปเดตข้อมูล Admin สำเร็จ');
       } else {
         // Create new admin
-        const user = await adminCreateAccount(formData.email, formData.password, formData.name);
+        const user = await adminCreateAccount(formData.email.trim(), formData.password, formData.name.trim());
         await setDoc(doc(db, "ADMIN", user.uid), {
-          Admin_name: formData.name,
-          Admin_email: formData.email,
-          Admin_tel: formData.phone,
-          Admin_address: formData.address,
-          Admin_ID: user.uid
+          Admin_name: formData.name.trim(),
+          Admin_email: formData.email.trim(),
+          Admin_tel: formData.phone.trim(),
+          Admin_address: formData.address.trim(),
+          Admin_ID: user.uid,
+          created_at: serverTimestamp(),
+          updated_at: serverTimestamp()
         });
         alert('สร้างบัญชีผู้ดูแลระบบ (Admin) สำเร็จ');
       }

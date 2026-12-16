@@ -11,7 +11,14 @@ import { useAuth } from '@/services/AuthContext';
 import LoadingSpinner from '@/components/LoadingSpinner';
 import { adminCreateAccount } from '@/services/auth';
 import { OwnerData, DormitoryData, WasherData, WasherTypeData, WasherBrandData, parseWasherStatus, formatWasherStatusLabel, BUSY, MAINTENANCE, washerStatusOf } from '@/types/database';
-import { fetchOwnerDormitoryIds, fetchDormitoriesByIds, extractCoordinates, fetchWasherTypesMap, fetchWasherBrandsMap } from '@/lib/dormitoryUtils';
+import { fetchOwnerDormitoryIds, fetchDormitoriesByIds, extractCoordinates, fetchWasherTypesMap, fetchWasherBrandsMap, recountWashers } from '@/lib/dormitoryUtils';
+import { compressImageToDataUrl } from '@/lib/imageUtils';
+import DormitoryMapPicker from '@/components/DormitoryMapPicker';
+import AdminWasherSpecFields, {
+  WasherSpecFormState,
+  createInitialWasherSpecState,
+  resolveAndQueueWasherSpecs,
+} from '@/components/AdminWasherSpecFields';
 
 type ViewLevel = 'owners' | 'dorms' | 'washers';
 
@@ -33,14 +40,18 @@ export default function AdminDashboardPage() {
   const [washerBrands, setWasherBrands] = useState<Map<string, WasherBrandData>>(new Map());
   const [dataLoading, setDataLoading] = useState(false);
 
-  const mapRef = useRef<any>(null);
-  const markerRef = useRef<any>(null);
+  const dormFileInputRef = useRef<HTMLInputElement>(null);
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'add' | 'edit'>('add');
   const [editType, setEditType] = useState<ViewLevel | null>(null);
   const [editItem, setEditItem] = useState<OwnerData | DormitoryData | WasherData | null>(null);
   const [formData, setFormData] = useState<Record<string, string>>({});
+  const [showDormUrlInput, setShowDormUrlInput] = useState(false);
+  const [dormImageError, setDormImageError] = useState('');
+  const [washerSpec, setWasherSpec] = useState<WasherSpecFormState>(() =>
+    createInitialWasherSpecState(new Map(), new Map())
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const refreshStats = useCallback(async () => {
@@ -171,188 +182,28 @@ export default function AdminDashboardPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isModalOpen, isSubmitting]);
 
-  useEffect(() => {
-    if (!isModalOpen || editType !== 'dorms') return;
+  const handleDormImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
 
-    let mapInstance: any = null;
-    let markerInstance: any = null;
+    if (file.size > 10 * 1024 * 1024) {
+      setDormImageError('ขนาดรูปภาพต้องไม่เกิน 10 MB');
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      setDormImageError('กรุณาเลือกไฟล์รูปภาพที่ถูกต้อง (PNG, JPG, JPEG, WebP)');
+      return;
+    }
 
-    const initMap = async () => {
-      const loadLeaflet = () => {
-        return new Promise<any>((resolve) => {
-          if ((window as any).L) {
-            resolve((window as any).L);
-            return;
-          }
-          const link = document.createElement('link');
-          link.rel = 'stylesheet';
-          link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-          document.head.appendChild(link);
-
-          const script = document.createElement('script');
-          script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-          script.onload = () => resolve((window as any).L);
-          document.head.appendChild(script);
-        });
-      };
-
-      const L = await loadLeaflet();
-      const mapContainer = document.getElementById('admin-dorm-map');
-      if (!mapContainer) return;
-
-      const initialLat = formData.lat;
-      const initialLng = formData.lng;
-      const hasCoordinates = !!(initialLat && initialLng);
-
-      const defaultLat = 13.7563;
-      const defaultLng = 100.5018;
-
-      const mapLat = hasCoordinates ? Number(initialLat) : defaultLat;
-      const mapLng = hasCoordinates ? Number(initialLng) : defaultLng;
-      const zoomLevel = hasCoordinates ? 16 : 10;
-
-      mapInstance = L.map('admin-dorm-map').setView([mapLat, mapLng], zoomLevel);
-      mapRef.current = mapInstance;
-
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors'
-      }).addTo(mapInstance);
-
-      delete L.Icon.Default.prototype._getIconUrl;
-      L.Icon.Default.mergeOptions({
-        iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-        iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-        shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-      });
-
-      const updateMarker = (latVal: number, lngVal: number) => {
-        if (markerInstance) {
-          markerInstance.setLatLng([latVal, lngVal]);
-        } else {
-          markerInstance = L.marker([latVal, lngVal], { draggable: true }).addTo(mapInstance);
-          markerInstance.on('dragend', () => {
-            const position = markerInstance.getLatLng();
-            setFormData(prev => ({
-              ...prev,
-              lat: position.lat.toFixed(6),
-              lng: position.lng.toFixed(6)
-            }));
-          });
-        }
-        markerRef.current = markerInstance;
-      };
-
-      if (hasCoordinates) {
-        updateMarker(mapLat, mapLng);
-      } else {
-        if (navigator.geolocation) {
-          navigator.geolocation.getCurrentPosition(
-            (position) => {
-              const currentLat = parseFloat(position.coords.latitude.toFixed(6));
-              const currentLng = parseFloat(position.coords.longitude.toFixed(6));
-              
-              setFormData(prev => ({
-                ...prev,
-                lat: currentLat.toString(),
-                lng: currentLng.toString()
-              }));
-
-              if (mapInstance) {
-                mapInstance.setView([currentLat, currentLng], 16);
-                updateMarker(currentLat, currentLng);
-              }
-            },
-            (error) => {
-              console.log("Geolocation error:", error);
-            },
-            { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
-          );
-        }
-      }
-
-      mapInstance.on('click', (e: any) => {
-        const { lat, lng } = e.latlng;
-        const newLat = lat.toFixed(6);
-        const newLng = lng.toFixed(6);
-
-        setFormData(prev => ({
-          ...prev,
-          lat: newLat,
-          lng: newLng
-        }));
-
-        if (markerInstance) {
-          markerInstance.setLatLng([lat, lng]);
-        } else {
-          markerInstance = L.marker([lat, lng], { draggable: true }).addTo(mapInstance);
-          markerInstance.on('dragend', () => {
-            const position = markerInstance.getLatLng();
-            setFormData(prev => ({
-              ...prev,
-              lat: position.lat.toFixed(6),
-              lng: position.lng.toFixed(6)
-            }));
-          });
-        }
-        markerRef.current = markerInstance;
-      });
-    };
-
-    const timer = setTimeout(() => {
-      initMap();
-    }, 300);
-
-    return () => {
-      clearTimeout(timer);
-      if (mapInstance) {
-        mapInstance.remove();
-      }
-      mapRef.current = null;
-      markerRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isModalOpen, editType]);
-
-  const handleGetCurrentLocation = () => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const lat = parseFloat(position.coords.latitude.toFixed(6));
-          const lng = parseFloat(position.coords.longitude.toFixed(6));
-          
-          setFormData(prev => ({
-            ...prev,
-            lat: lat.toString(),
-            lng: lng.toString()
-          }));
-
-          const map = mapRef.current;
-          const L = (window as any).L;
-          if (map && L) {
-            map.setView([lat, lng], 16);
-            if (markerRef.current) {
-              markerRef.current.setLatLng([lat, lng]);
-            } else {
-              const marker = L.marker([lat, lng], { draggable: true }).addTo(map);
-              marker.on('dragend', () => {
-                const pos = marker.getLatLng();
-                setFormData(prev => ({
-                  ...prev,
-                  lat: pos.lat.toFixed(6),
-                  lng: pos.lng.toFixed(6)
-                }));
-              });
-              markerRef.current = marker;
-            }
-          }
-        },
-        (error) => {
-          alert("ไม่สามารถเข้าถึงตำแหน่งของคุณได้: " + error.message);
-        },
-        { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
-      );
-    } else {
-      alert("เบราว์เซอร์ของคุณไม่สนับสนุนการระบุตำแหน่ง");
+    setDormImageError('');
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 800, 0.82);
+      setFormData(prev => ({ ...prev, image: dataUrl }));
+    } catch (err) {
+      console.error('Dorm image compression error:', err);
+      setDormImageError('ไม่สามารถประมวลผลรูปภาพได้ กรุณาลองใหม่อีกครั้ง');
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -365,19 +216,15 @@ export default function AdminDashboardPage() {
     setModalMode('add');
     setEditType(viewLevel);
     if (viewLevel === 'dorms') {
+      setShowDormUrlInput(false);
+      setDormImageError('');
       setFormData({ name: '', address: '', image: '', lat: '', lng: '' });
     } else if (viewLevel === 'washers') {
-      const typesList = Array.from(washerTypes.values());
-      const firstType = typesList[0];
-      const firstBrand = Array.from(washerBrands.values())[0];
-      setFormData({ 
-        name: '', 
-        type_id: firstType?.id || '',
-        brand_id: firstBrand?.id || '',
-        type: firstType?.Type_name || 'ฝาหน้า', 
-        price: firstType?.Default_price?.toString() || '30', 
-        status: '0' 
+      setFormData({
+        name: '',
+        status: '0',
       });
+      setWasherSpec(createInitialWasherSpecState(washerTypes, washerBrands));
     }
     setIsModalOpen(true);
   };
@@ -392,6 +239,8 @@ export default function AdminDashboardPage() {
     } else if (type === 'dorms') {
       const dorm = item as DormitoryData;
       const coords = extractCoordinates(dorm.Dormitory_location, dorm.Dormitory_lat, dorm.Dormitory_lng);
+      setShowDormUrlInput(false);
+      setDormImageError('');
       setFormData({ 
         name: dorm.Dormitory_name, 
         address: dorm.Dormitory_address || '', 
@@ -401,16 +250,11 @@ export default function AdminDashboardPage() {
       });
     } else if (type === 'washers') {
       const washer = item as WasherData;
-      const typeId = washer.Washer_Type_ID || washer.Washer_type_ID || '';
-      const typeInfo = washerTypes.get(typeId);
-      setFormData({ 
-        name: washer.Washer_name, 
-        type_id: typeId,
-        brand_id: washer.Washer_Brand_ID || '',
-        type: typeInfo?.Type_name || washer.Washer_type || 'ฝาหน้า', 
-        price: washer.Washer_price?.toString() || typeInfo?.Default_price?.toString() || '30', 
-        status: washer.Washer_status?.toString() || '0' 
+      setFormData({
+        name: washer.Washer_name,
+        status: washerStatusOf(washer.Washer_status).toString(),
       });
+      setWasherSpec(createInitialWasherSpecState(washerTypes, washerBrands, washer));
     }
     setIsModalOpen(true);
   };
@@ -428,20 +272,28 @@ export default function AdminDashboardPage() {
             updated_at: serverTimestamp()
           });
         } else if (editType === 'dorms' && editItem) {
-          const hasCoords = !!(formData.lat && formData.lng && !isNaN(Number(formData.lat)) && !isNaN(Number(formData.lng)));
+          const latNum = Number(formData.lat);
+          const lngNum = Number(formData.lng);
+          const hasCoords = Boolean(
+            formData.lat &&
+            formData.lng &&
+            !Number.isNaN(latNum) &&
+            !Number.isNaN(lngNum) &&
+            Math.abs(latNum) <= 90 &&
+            Math.abs(lngNum) <= 180
+          );
           const dormPatch: Record<string, any> = {
             Dormitory_name: formData.name.trim(), 
             Dormitory_address: formData.address.trim(),
             Dormitory_image_url: formData.image.trim() || null,
             updated_at: serverTimestamp()
           };
+          // เขียน Dormitory_location: { lat, lng } เฉพาะเมื่อมีพิกัดที่ถูกต้อง (ห้ามเขียน Dormitory_lat/lng หรือ null ทับ)
           if (hasCoords) {
             dormPatch.Dormitory_location = {
-              lat: Number(formData.lat),
-              lng: Number(formData.lng)
+              lat: latNum,
+              lng: lngNum
             };
-            dormPatch.Dormitory_lat = Number(formData.lat);
-            dormPatch.Dormitory_lng = Number(formData.lng);
           }
 
           await updateDoc(doc(db, "DORMITORY", editItem.id), dormPatch);
@@ -456,16 +308,48 @@ export default function AdminDashboardPage() {
             return;
           }
 
+          const batch = writeBatch(db);
+          const resolved = resolveAndQueueWasherSpecs(washerSpec, washerTypes, washerBrands, batch);
+          if (!resolved.ok) {
+            alert(resolved.error);
+            setIsSubmitting(false);
+            return;
+          }
+
           const updatePayload: Record<string, any> = {
-            Washer_name: formData.name.trim(), 
-            Washer_price: Number(formData.price), 
+            Washer_name: formData.name.trim(),
+            Washer_price: resolved.data.washerPrice,
+            Washer_duration: resolved.data.washerDuration,
+            Washer_Type_ID: resolved.data.washerTypeId,
+            Washer_Brand_ID: resolved.data.washerBrandId,
             updated_at: serverTimestamp()
           };
-          if (formData.type_id) updatePayload.Washer_Type_ID = formData.type_id;
-          updatePayload.Washer_Brand_ID = formData.brand_id || null;
           if (targetStatus !== currentStatus) updatePayload.Washer_status = targetStatus;
 
-          await updateDoc(doc(db, "WASHER", editItem.id), updatePayload);
+          batch.update(doc(db, "WASHER", editItem.id), updatePayload);
+          await batch.commit();
+
+          if (targetStatus !== currentStatus) {
+            const dormId = (editItem as WasherData).Dormitory_ID || selectedDorm?.id;
+            if (dormId) await recountWashers(dormId);
+          }
+
+          if (resolved.data.createdType) {
+            const createdType = resolved.data.createdType;
+            setWasherTypes(prev => {
+              const next = new Map(prev);
+              next.set(createdType.id, createdType);
+              return next;
+            });
+          }
+          if (resolved.data.createdBrand) {
+            const createdBrand = resolved.data.createdBrand;
+            setWasherBrands(prev => {
+              const next = new Map(prev);
+              next.set(createdBrand.id, createdBrand);
+              return next;
+            });
+          }
         }
         alert('บันทึกการแก้ไขสำเร็จ');
       } else {
@@ -481,7 +365,16 @@ export default function AdminDashboardPage() {
             updated_at: serverTimestamp()
           });
         } else if (editType === 'dorms' && selectedOwner) {
-          const hasCoords = !!(formData.lat && formData.lng && !isNaN(Number(formData.lat)) && !isNaN(Number(formData.lng)));
+          const latNum = Number(formData.lat);
+          const lngNum = Number(formData.lng);
+          const hasCoords = Boolean(
+            formData.lat &&
+            formData.lng &&
+            !Number.isNaN(latNum) &&
+            !Number.isNaN(lngNum) &&
+            Math.abs(latNum) <= 90 &&
+            Math.abs(lngNum) <= 180
+          );
           const batch = writeBatch(db);
           const dormDocRef = doc(collection(db, "DORMITORY"));
 
@@ -495,11 +388,9 @@ export default function AdminDashboardPage() {
           };
           if (hasCoords) {
             dormData.Dormitory_location = {
-              lat: Number(formData.lat),
-              lng: Number(formData.lng)
+              lat: latNum,
+              lng: lngNum
             };
-            dormData.Dormitory_lat = Number(formData.lat);
-            dormData.Dormitory_lng = Number(formData.lng);
           }
           batch.set(dormDocRef, dormData);
 
@@ -517,33 +408,54 @@ export default function AdminDashboardPage() {
 
           await batch.commit();
         } else if (editType === 'washers' && selectedDorm) {
+          const batch = writeBatch(db);
+          const resolved = resolveAndQueueWasherSpecs(washerSpec, washerTypes, washerBrands, batch);
+          if (!resolved.ok) {
+            alert(resolved.error);
+            setIsSubmitting(false);
+            return;
+          }
+
           const ref = doc(collection(db, "WASHER"));
-          const type = washerTypes.get(formData.type_id);
-          await setDoc(ref, {
+          batch.set(ref, {
             Washer_ID: ref.id,
             Washer_name: formData.name.trim(),
             Washer_number: '01',
-            Washer_price: Number(formData.price ?? type?.Default_price ?? 30),
-            Washer_duration: 45,
+            Washer_price: resolved.data.washerPrice,
+            Washer_duration: resolved.data.washerDuration,
             Washer_status: 0,
             Washer_command: 0,
             Washer_location: 'ชั้น 1',
             Dormitory_ID: selectedDorm.id,
-            Washer_Type_ID: formData.type_id || null,
-            Washer_Brand_ID: formData.brand_id || null,
+            Washer_Type_ID: resolved.data.washerTypeId,
+            Washer_Brand_ID: resolved.data.washerBrandId,
             Queue_count: 0,
             Clothes_detected: false,
             created_at: serverTimestamp(),
             updated_at: serverTimestamp()
           });
 
+          await batch.commit();
+
+          if (resolved.data.createdType) {
+            const createdType = resolved.data.createdType;
+            setWasherTypes(prev => {
+              const next = new Map(prev);
+              next.set(createdType.id, createdType);
+              return next;
+            });
+          }
+          if (resolved.data.createdBrand) {
+            const createdBrand = resolved.data.createdBrand;
+            setWasherBrands(prev => {
+              const next = new Map(prev);
+              next.set(createdBrand.id, createdBrand);
+              return next;
+            });
+          }
+
           // อัปเดต DORMITORY.Washer_count
-          const dormWashersSnap = await getDocs(query(collection(db, 'WASHER'), where('Dormitory_ID', '==', selectedDorm.id)));
-          const activeCount = dormWashersSnap.docs.filter(d => washerStatusOf(d.data().Washer_status) !== MAINTENANCE).length;
-          await updateDoc(doc(db, 'DORMITORY', selectedDorm.id), {
-            Washer_count: activeCount,
-            updated_at: serverTimestamp()
-          });
+          await recountWashers(selectedDorm.id);
         }
         alert('เพิ่มข้อมูลสำเร็จ');
         refreshStats();
@@ -604,6 +516,10 @@ export default function AdminDashboardPage() {
         } else {
           const collectionName = type === 'owners' ? 'OWNER' : 'WASHER';
           await deleteDoc(doc(db, collectionName, item.id));
+          if (type === 'washers') {
+            const dormId = (item as WasherData).Dormitory_ID || selectedDorm?.id;
+            if (dormId) await recountWashers(dormId);
+          }
         }
         refreshStats();
         alert('ลบข้อมูลสำเร็จ');
@@ -615,7 +531,7 @@ export default function AdminDashboardPage() {
   };
 
   return (
-    <div className="dashboard-wrapper">
+    <div className="dashboard-wrapper admin-dashboard">
       <div style={{ marginBottom: '24px' }}>
         <h1 className="page-title">แดชบอร์ดผู้ดูแลระบบ</h1>
       </div>
@@ -808,7 +724,7 @@ export default function AdminDashboardPage() {
             className="modal-content"
             onClick={e => e.stopPropagation()}
             style={{
-              maxWidth: editType === 'dorms' ? '620px' : '480px',
+              maxWidth: editType === 'dorms' ? '620px' : editType === 'washers' ? '560px' : '480px',
               width: '100%',
               maxHeight: '90vh',
               padding: 0,
@@ -1010,31 +926,98 @@ export default function AdminDashboardPage() {
                         <i className="fa-solid fa-image text-blue-600"></i>
                         รูปภาพหน้าปกหอพัก
                       </h3>
-                      <label className="form-label">ลิงก์รูปภาพหอพัก (URL)</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={formData.image || ''}
-                        onChange={e => setFormData({ ...formData, image: e.target.value })}
-                        placeholder="เช่น /picture/dorm.jpg หรือ https://example.com/image.jpg"
-                      />
-                      <div className="mt-2.5 w-full h-[150px] rounded-lg overflow-hidden border border-slate-200 bg-white flex items-center justify-center">
+
+                      <div
+                        className="relative group cursor-pointer w-full h-[160px] rounded-xl overflow-hidden border border-slate-200 bg-white flex items-center justify-center"
+                        onClick={() => dormFileInputRef.current?.click()}
+                        title="คลิกเพื่อเลือกรูปภาพหอพักจากเครื่อง"
+                      >
                         {formData.image ? (
-                          <img
-                            src={formData.image}
-                            alt="Preview"
-                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src = "https://placehold.co/600x400/f1f5f9/94a3b8?text=Image+Not+Found";
-                            }}
-                          />
+                          <>
+                            <img
+                              src={formData.image}
+                              alt="Preview"
+                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).src = "https://placehold.co/600x400/f1f5f9/94a3b8?text=Image+Not+Found";
+                              }}
+                            />
+                            <div className="absolute inset-0 bg-black/35 flex flex-col items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity">
+                              <i className="fa-solid fa-camera text-lg" />
+                              <span className="text-xs font-medium mt-1">เปลี่ยนรูปภาพ</span>
+                            </div>
+                          </>
                         ) : (
                           <div className="flex flex-col items-center gap-1.5 text-slate-400 text-xs">
-                            <i className="fa-regular fa-image text-2xl"></i>
-                            <span>ยังไม่ได้ระบุรูปภาพ ตัวอย่างจะแสดงที่นี่</span>
+                            <i className="fa-solid fa-cloud-arrow-up text-2xl text-slate-300"></i>
+                            <span>คลิกเพื่อเลือกรูปภาพหน้าปกหอพัก</span>
                           </div>
                         )}
                       </div>
+
+                      <input
+                        ref={dormFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={handleDormImageSelect}
+                      />
+
+                      <div className="flex items-center justify-center gap-3 mt-2.5">
+                        <button
+                          type="button"
+                          onClick={() => dormFileInputRef.current?.click()}
+                          className="text-xs text-blue-600 hover:text-blue-700 font-semibold cursor-pointer transition-colors"
+                        >
+                          <i className="fa-solid fa-cloud-arrow-up mr-1" />
+                          เลือกรูปภาพจากเครื่อง
+                        </button>
+                        <span className="text-slate-300 text-xs">|</span>
+                        <button
+                          type="button"
+                          onClick={() => setShowDormUrlInput(prev => !prev)}
+                          className="text-xs text-slate-500 hover:text-slate-700 font-semibold cursor-pointer transition-colors"
+                        >
+                          <i className="fa-solid fa-link mr-1" />
+                          {showDormUrlInput ? 'ซ่อนช่องใส่ลิงก์' : 'วางลิงก์รูปภาพ'}
+                        </button>
+                        {formData.image && (
+                          <>
+                            <span className="text-slate-300 text-xs">|</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFormData(prev => ({ ...prev, image: '' }));
+                                setDormImageError('');
+                              }}
+                              className="text-xs text-red-500 hover:text-red-600 font-semibold cursor-pointer transition-colors"
+                            >
+                              <i className="fa-solid fa-trash-can mr-1" />
+                              ลบรูป
+                            </button>
+                          </>
+                        )}
+                      </div>
+
+                      {showDormUrlInput && (
+                        <div className="mt-2.5">
+                          <input
+                            type="text"
+                            className="form-input"
+                            style={{ fontSize: '13px', minHeight: '38px' }}
+                            value={formData.image?.startsWith('data:image/') ? '' : (formData.image || '')}
+                            onChange={e => {
+                              setDormImageError('');
+                              setFormData({ ...formData, image: e.target.value });
+                            }}
+                            placeholder="วางลิงก์รูปภาพ (เช่น https://example.com/dorm.jpg)"
+                          />
+                        </div>
+                      )}
+
+                      {dormImageError && (
+                        <p className="text-xs font-semibold text-red-600 mt-2 mb-0">{dormImageError}</p>
+                      )}
                     </div>
 
                     <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
@@ -1042,115 +1025,31 @@ export default function AdminDashboardPage() {
                         <i className="fa-solid fa-location-dot text-blue-600"></i>
                         ตำแหน่งพิกัดและแผนที่
                       </h3>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-2.5">
-                        <div>
-                          <label className="form-label">ละติจูด (Latitude)</label>
-                          <input
-                            type="number"
-                            step="any"
-                            placeholder="เช่น 13.736717"
-                            className="form-input"
-                            value={formData.lat || ''}
-                            onChange={e => setFormData({ ...formData, lat: e.target.value })}
-                          />
-                        </div>
-                        <div>
-                          <label className="form-label">ลองจิจูด (Longitude)</label>
-                          <input
-                            type="number"
-                            step="any"
-                            placeholder="เช่น 100.523186"
-                            className="form-input"
-                            value={formData.lng || ''}
-                            onChange={e => setFormData({ ...formData, lng: e.target.value })}
-                          />
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleGetCurrentLocation}
-                        className="w-full flex items-center justify-center gap-2 py-2 px-4 bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-600 font-bold rounded-xl text-[13px] transition-all"
-                        style={{ cursor: 'pointer' }}
-                      >
-                        <i className="fa-solid fa-location-crosshairs text-blue-500"></i> ใช้ตำแหน่งปัจจุบันของฉัน
-                      </button>
-                      <p className="text-[11.5px] text-slate-500 mt-1.5 mb-0">คลิกบนแผนที่หรือลากหมุดเพื่อปรับตำแหน่งหอพักให้แม่นยำ</p>
-                      <div
-                        id="admin-dorm-map"
-                        style={{
-                          height: '220px',
-                          width: '100%',
-                          borderRadius: '10px',
-                          border: '1px solid #cbd5e1',
-                          marginTop: '8px',
-                          zIndex: 1
-                        }}
-                      ></div>
+                      <DormitoryMapPicker
+                        key={`${modalMode}-${editItem?.id || 'new'}`}
+                        mapId="admin-dorm-map"
+                        lat={formData.lat ? Number(formData.lat) : null}
+                        lng={formData.lng ? Number(formData.lng) : null}
+                        onChange={(nextLat, nextLng) =>
+                          setFormData(prev => ({
+                            ...prev,
+                            lat: nextLat !== null && !Number.isNaN(nextLat) ? String(nextLat) : '',
+                            lng: nextLng !== null && !Number.isNaN(nextLng) ? String(nextLng) : ''
+                          }))
+                        }
+                      />
                     </div>
                   </div>
                 )}
 
                 {editType === 'washers' && (
-                  <>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-                      <div>
-                        <label className="form-label">ประเภทเครื่องซักผ้า</label>
-                        <select
-                          className="form-input"
-                          value={formData.type_id || ''}
-                          onChange={e => {
-                            const selectedId = e.target.value;
-                            const typeObj = washerTypes.get(selectedId);
-                            setFormData({
-                              ...formData,
-                              type_id: selectedId,
-                              type: typeObj?.Type_name || 'ฝาหน้า',
-                              price: typeObj ? typeObj.Default_price.toString() : (formData.price || '30')
-                            });
-                          }}
-                        >
-                          {washerTypes.size === 0 && (
-                            <>
-                              <option value="front">ฝาหน้า</option>
-                              <option value="top">ฝาบน</option>
-                            </>
-                          )}
-                          {Array.from(washerTypes.values()).map(t => (
-                            <option key={t.id} value={t.id}>
-                              {t.Type_name} ({t.Capacity_kg} กก.) - เริ่มต้น ฿{t.Default_price}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="form-label">
-                          ราคาซัก (บาท) <span className="text-red-500">*</span>
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          required
-                          className="form-input"
-                          value={formData.price || ''}
-                          onChange={e => setFormData({ ...formData, price: e.target.value })}
-                        />
-                      </div>
-                    </div>
-                    <div className="form-group" style={{ marginBottom: modalMode === 'edit' ? '16px' : 0 }}>
-                      <label className="form-label">แบรนด์เครื่องซักผ้า</label>
-                      <select
-                        className="form-input"
-                        value={formData.brand_id || ''}
-                        onChange={e => setFormData({ ...formData, brand_id: e.target.value })}
-                      >
-                        <option value="">-- เลือกแบรนด์เครื่องซักผ้า --</option>
-                        {Array.from(washerBrands.values()).map(b => (
-                          <option key={b.id} value={b.id}>
-                            {b.Brand_name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <AdminWasherSpecFields
+                      spec={washerSpec}
+                      onChange={setWasherSpec}
+                      washerTypes={washerTypes}
+                      washerBrands={washerBrands}
+                    />
                     {modalMode === 'edit' && (
                       <div className="form-group" style={{ marginBottom: 0 }}>
                         <label className="form-label">สถานะเครื่อง</label>
@@ -1165,7 +1064,7 @@ export default function AdminDashboardPage() {
                         </select>
                       </div>
                     )}
-                  </>
+                  </div>
                 )}
               </div>
 

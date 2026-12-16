@@ -1,4 +1,4 @@
-import { collection, query, where, getDocs, GeoPoint, documentId, doc, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, getDocs, GeoPoint, documentId, doc, runTransaction, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { DormitoryData, WasherTypeData, WasherBrandData, READY, BUSY, MAINTENANCE, washerStatusOf } from '@/types/database';
 
@@ -153,11 +153,27 @@ export function extractCoordinates(
 }
 
 /**
+ * คำนวณและอัปเดต DORMITORY.Washer_count (จำนวนเครื่องที่ไม่ได้ปิดปรับปรุง)
+ */
+export async function recountWashers(dormId: string): Promise<void> {
+  if (!dormId) return;
+  const snap = await getDocs(query(collection(db, 'WASHER'), where('Dormitory_ID', '==', dormId)));
+  const activeCount = snap.docs.filter(d => washerStatusOf(d.data().Washer_status) !== MAINTENANCE).length;
+  await updateDoc(doc(db, 'DORMITORY', dormId), {
+    Washer_count: activeCount,
+    updated_at: serverTimestamp()
+  });
+}
+
+/**
  * เปลี่ยนสถานะเครื่องซักผ้าอย่างปลอดภัย (เปิดใช้งาน ↔ ปิดปรับปรุง)
  * ป้องกันการเปลี่ยนสถานะขณะเครื่องกำลังซัก (BUSY) ด้วย Firestore Transaction
+ * และอัปเดต DORMITORY.Washer_count หลังเปลี่ยนสถานะสำเร็จ
  */
 export async function setMaintenance(washerId: string, on: boolean): Promise<void> {
   const ref = doc(db, 'WASHER', washerId);
+  let affectedDormId: string | null = null;
+
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) {
@@ -174,5 +190,70 @@ export async function setMaintenance(washerId: string, on: boolean): Promise<voi
       Washer_status: on ? MAINTENANCE : READY,
       updated_at: serverTimestamp()
     });
+    if (typeof data?.Dormitory_ID === 'string' && data.Dormitory_ID) {
+      affectedDormId = data.Dormitory_ID;
+    }
   });
+
+  if (affectedDormId) {
+    try {
+      await recountWashers(affectedDormId);
+    } catch (err) {
+      console.error('Error recounting washers after setMaintenance:', err);
+    }
+  }
+}
+
+/**
+ * แปลงลิงก์ Google Maps หรือพิกัดข้อความให้เป็น { lat, lng }
+ */
+export function parseGoogleMapsInput(input: string): { lat: number; lng: number } | 'short_link' | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  if (/maps\.app\.goo\.gl|goo\.gl\/maps/i.test(trimmed)) {
+    return 'short_link';
+  }
+
+  // 1. พิกัดหมุดจริงใน URL Google Maps: !3d<lat>!4d<lng>
+  const pinMatch = trimmed.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+  if (pinMatch) {
+    const lat = Number(pinMatch[1]);
+    const lng = Number(pinMatch[2]);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      return { lat: parseFloat(lat.toFixed(6)), lng: parseFloat(lng.toFixed(6)) };
+    }
+  }
+
+  // 2. พิกัดมุมมองใน URL Google Maps: @<lat>,<lng>
+  const atMatch = trimmed.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+  if (atMatch) {
+    const lat = Number(atMatch[1]);
+    const lng = Number(atMatch[2]);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      return { lat: parseFloat(lat.toFixed(6)), lng: parseFloat(lng.toFixed(6)) };
+    }
+  }
+
+  // 3. Query params: ?q=<lat>,<lng> หรือ ll=<lat>,<lng>
+  const queryMatch = trimmed.match(/(?:[?&](?:q|ll|query)=)(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/i);
+  if (queryMatch) {
+    const lat = Number(queryMatch[1]);
+    const lng = Number(queryMatch[2]);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      return { lat: parseFloat(lat.toFixed(6)), lng: parseFloat(lng.toFixed(6)) };
+    }
+  }
+
+  // 4. พิกัดโดยตรง เช่น "19.031615, 99.92619"
+  const plainMatch = trimmed.match(/^\(?\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*\)?$/);
+  if (plainMatch) {
+    const lat = Number(plainMatch[1]);
+    const lng = Number(plainMatch[2]);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      return { lat: parseFloat(lat.toFixed(6)), lng: parseFloat(lng.toFixed(6)) };
+    }
+  }
+
+  return null;
 }

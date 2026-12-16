@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/services/AuthContext";
 import { useOwnerData } from "@/services/OwnerDataContext";
-import { doc, updateDoc } from "firebase/firestore";
+import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { updateProfile } from "firebase/auth";
 import { reauthenticateAndChangePassword } from "@/services/auth";
@@ -319,13 +319,15 @@ export default function ProfilePage() {
             Admin_name: finalName,
             Admin_tel: profileForm.tel.trim(),
             Admin_address: profileForm.address.trim(),
-            ...(newPhotoURL ? { Admin_image_url: newPhotoURL, photoURL: newPhotoURL } : {}),
+            ...(newPhotoURL ? { Admin_image_url: newPhotoURL } : {}),
+            updated_at: serverTimestamp(),
           }
         : {
             Owner_name: finalName,
             Owner_tel: profileForm.tel.trim(),
             Owner_address: profileForm.address.trim(),
-            ...(newPhotoURL ? { Owner_image_url: newPhotoURL, photoURL: newPhotoURL } : {}),
+            ...(newPhotoURL ? { Owner_image_url: newPhotoURL } : {}),
+            updated_at: serverTimestamp(),
           };
 
       await updateDoc(docRef, updateData);

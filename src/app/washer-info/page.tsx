@@ -9,6 +9,8 @@ import { useOwnerData } from '@/services/OwnerDataContext';
 import LoadingSpinner from '@/components/LoadingSpinner';
 import { WasherData, DormitoryData, WasherBrandData, parseWasherStatus, formatWasherStatusLabel, READY, BUSY, MAINTENANCE, OFFLINE, washerStatusOf } from '@/types/database';
 import { extractCoordinates, fetchWasherBrandsMap, setMaintenance } from '@/lib/dormitoryUtils';
+import { compressImageToDataUrl } from '@/lib/imageUtils';
+import DormitoryMapPicker from '@/components/DormitoryMapPicker';
 
 export default function WasherInfoPage() {
   const { dorms, washers, washerTypes, loading, updateDormLocally } = useOwnerData();
@@ -36,8 +38,7 @@ export default function WasherInfoPage() {
   }, []);
 
   // State for Editing Dormitory
-  const mapRef = useRef<any>(null);
-  const markerRef = useRef<any>(null);
+  const dormFileInputRef = useRef<HTMLInputElement>(null);
   const [editingDorm, setEditingDorm] = useState<DormitoryData | null>(null);
   const [dormForm, setDormForm] = useState({
     Dormitory_name: '',
@@ -48,6 +49,8 @@ export default function WasherInfoPage() {
   });
   const [isSavingDorm, setIsSavingDorm] = useState(false);
   const [dormModalError, setDormModalError] = useState('');
+  const [showDormUrlInput, setShowDormUrlInput] = useState(false);
+  const [dormImageError, setDormImageError] = useState('');
 
   // Close active modal on Escape (unless currently saving)
   useEffect(() => {
@@ -61,170 +64,35 @@ export default function WasherInfoPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [editingWasher, editingDorm, isSavingWasher, isSavingDorm]);
 
-  // Leaflet Map Effect for Editing Dormitory
-  useEffect(() => {
-    if (!editingDorm) return;
+  const handleDormImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
 
-    let mapInstance: any = null;
-    let markerInstance: any = null;
+    if (file.size > 10 * 1024 * 1024) {
+      setDormImageError('ขนาดรูปภาพต้องไม่เกิน 10 MB');
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      setDormImageError('กรุณาเลือกไฟล์รูปภาพที่ถูกต้อง (PNG, JPG, JPEG, WebP)');
+      return;
+    }
 
-    const initMap = async () => {
-      const loadLeaflet = () => {
-        return new Promise<any>((resolve) => {
-          if ((window as any).L) {
-            resolve((window as any).L);
-            return;
-          }
-          const link = document.createElement('link');
-          link.rel = 'stylesheet';
-          link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-          document.head.appendChild(link);
-
-          const script = document.createElement('script');
-          script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-          script.onload = () => resolve((window as any).L);
-          document.head.appendChild(script);
-        });
-      };
-
-      const L = await loadLeaflet();
-      const mapContainer = document.getElementById('washer-dorm-edit-map');
-      if (!mapContainer) return;
-
-      const initialLat = dormForm.Dormitory_lat;
-      const initialLng = dormForm.Dormitory_lng;
-      const hasCoordinates = !!(initialLat && initialLng);
-
-      const defaultLat = 13.7563;
-      const defaultLng = 100.5018;
-
-      const mapLat = initialLat || defaultLat;
-      const mapLng = initialLng || defaultLng;
-      const zoomLevel = hasCoordinates ? 16 : 10;
-
-      mapInstance = L.map('washer-dorm-edit-map').setView([mapLat, mapLng], zoomLevel);
-      mapRef.current = mapInstance;
-
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors'
-      }).addTo(mapInstance);
-
-      delete L.Icon.Default.prototype._getIconUrl;
-      L.Icon.Default.mergeOptions({
-        iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-        iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-        shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-      });
-
-      const updateMarker = (latVal: number, lngVal: number) => {
-        if (markerInstance) {
-          markerInstance.setLatLng([latVal, lngVal]);
-        } else {
-          markerInstance = L.marker([latVal, lngVal], { draggable: true }).addTo(mapInstance);
-          markerInstance.on('dragend', () => {
-            const position = markerInstance.getLatLng();
-            setDormForm(prev => ({
-              ...prev,
-              Dormitory_lat: parseFloat(position.lat.toFixed(6)),
-              Dormitory_lng: parseFloat(position.lng.toFixed(6))
-            }));
-          });
-        }
-        markerRef.current = markerInstance;
-      };
-
-      if (hasCoordinates) {
-        updateMarker(mapLat, mapLng);
-      }
-
-      mapInstance.on('click', (e: any) => {
-        const { lat, lng } = e.latlng;
-        const newLat = parseFloat(lat.toFixed(6));
-        const newLng = parseFloat(lng.toFixed(6));
-
-        setDormForm(prev => ({
-          ...prev,
-          Dormitory_lat: newLat,
-          Dormitory_lng: newLng
-        }));
-
-        if (markerInstance) {
-          markerInstance.setLatLng([newLat, newLng]);
-        } else {
-          markerInstance = L.marker([newLat, newLng], { draggable: true }).addTo(mapInstance);
-          markerInstance.on('dragend', () => {
-            const position = markerInstance.getLatLng();
-            setDormForm(prev => ({
-              ...prev,
-              Dormitory_lat: parseFloat(position.lat.toFixed(6)),
-              Dormitory_lng: parseFloat(position.lng.toFixed(6))
-            }));
-          });
-        }
-        markerRef.current = markerInstance;
-      });
-    };
-
-    const timer = setTimeout(() => {
-      initMap();
-    }, 300);
-
-    return () => {
-      clearTimeout(timer);
-      if (mapInstance) {
-        mapInstance.remove();
-      }
-      mapRef.current = null;
-      markerRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingDorm]);
-
-  const handleGetCurrentLocation = () => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const lat = parseFloat(position.coords.latitude.toFixed(6));
-          const lng = parseFloat(position.coords.longitude.toFixed(6));
-          
-          setDormForm(prev => ({
-            ...prev,
-            Dormitory_lat: lat,
-            Dormitory_lng: lng
-          }));
-
-          const map = mapRef.current;
-          const L = (window as any).L;
-          if (map && L) {
-            map.setView([lat, lng], 16);
-            if (markerRef.current) {
-              markerRef.current.setLatLng([lat, lng]);
-            } else {
-              const marker = L.marker([lat, lng], { draggable: true }).addTo(map);
-              marker.on('dragend', () => {
-                const pos = marker.getLatLng();
-                setDormForm(prev => ({
-                  ...prev,
-                  Dormitory_lat: parseFloat(pos.lat.toFixed(6)),
-                  Dormitory_lng: parseFloat(pos.lng.toFixed(6))
-                }));
-              });
-              markerRef.current = marker;
-            }
-          }
-        },
-        (error) => {
-          alert("ไม่สามารถเข้าถึงตำแหน่งของคุณได้: " + error.message);
-        },
-        { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
-      );
-    } else {
-      alert("เบราว์เซอร์ของคุณไม่สนับสนุนการระบุตำแหน่ง");
+    setDormImageError('');
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 800, 0.82);
+      setDormForm(prev => ({ ...prev, Dormitory_image_url: dataUrl }));
+    } catch (err) {
+      console.error('Dorm image compression error:', err);
+      setDormImageError('ไม่สามารถประมวลผลรูปภาพได้ กรุณาลองใหม่อีกครั้ง');
+    } finally {
+      e.target.value = '';
     }
   };
 
   const handleEditDormClick = (dorm: DormitoryData) => {
     setDormModalError('');
+    setShowDormUrlInput(false);
+    setDormImageError('');
     setEditingDorm(dorm);
     const coords = extractCoordinates(dorm.Dormitory_location, dorm.Dormitory_lat, dorm.Dormitory_lng);
     setDormForm({
@@ -979,30 +847,99 @@ export default function WasherInfoPage() {
                   รูปภาพหน้าปกหอพัก
                 </h3>
                 <div className="form-group">
-                  <label className="form-label">ลิงก์รูปภาพ (URL)</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    value={dormForm.Dormitory_image_url}
-                    onChange={(e) => setDormForm({ ...dormForm, Dormitory_image_url: e.target.value })}
-                    placeholder="เช่น /picture/dorm.jpg หรือ https://example.com/image.jpg"
-                  />
-                  <div className="modal-image-preview">
+                  <div
+                    className="modal-image-preview relative group cursor-pointer"
+                    style={{ marginTop: 0, height: '160px' }}
+                    onClick={() => dormFileInputRef.current?.click()}
+                    title="คลิกเพื่อเลือกรูปภาพหอพักจากเครื่อง"
+                  >
                     {dormForm.Dormitory_image_url ? (
-                      <img
-                        src={dormForm.Dormitory_image_url}
-                        alt="Dorm Preview"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = "https://placehold.co/600x400/f1f5f9/94a3b8?text=Image+Not+Found";
-                        }}
-                      />
+                      <>
+                        <img
+                          src={dormForm.Dormitory_image_url}
+                          alt="Dorm Preview"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src = "https://placehold.co/600x400/f1f5f9/94a3b8?text=Image+Not+Found";
+                          }}
+                        />
+                        <div className="absolute inset-0 bg-black/35 flex flex-col items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity">
+                          <i className="fa-solid fa-camera text-lg" />
+                          <span className="text-xs font-medium mt-1">เปลี่ยนรูปภาพ</span>
+                        </div>
+                      </>
                     ) : (
                       <div className="modal-image-placeholder">
-                        <i className="fa-regular fa-image" style={{ fontSize: '24px' }}></i>
-                        <span>ยังไม่ได้ระบุรูปภาพ ตัวอย่างจะแสดงที่นี่</span>
+                        <i className="fa-solid fa-cloud-arrow-up" style={{ fontSize: '24px' }}></i>
+                        <span>คลิกเพื่อเลือกรูปภาพหน้าปกหอพัก</span>
                       </div>
                     )}
                   </div>
+
+                  <input
+                    ref={dormFileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleDormImageSelect}
+                  />
+
+                  <div className="flex items-center justify-center gap-3 mt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => dormFileInputRef.current?.click()}
+                      className="text-xs text-blue-600 hover:text-blue-700 font-semibold cursor-pointer transition-colors"
+                    >
+                      <i className="fa-solid fa-cloud-arrow-up mr-1" />
+                      เลือกรูปภาพจากเครื่อง
+                    </button>
+                    <span className="text-slate-300 text-xs">|</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowDormUrlInput(prev => !prev)}
+                      className="text-xs text-slate-500 hover:text-slate-700 font-semibold cursor-pointer transition-colors"
+                    >
+                      <i className="fa-solid fa-link mr-1" />
+                      {showDormUrlInput ? 'ซ่อนช่องใส่ลิงก์' : 'วางลิงก์รูปภาพ'}
+                    </button>
+                    {dormForm.Dormitory_image_url && (
+                      <>
+                        <span className="text-slate-300 text-xs">|</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDormForm(prev => ({ ...prev, Dormitory_image_url: '' }));
+                            setDormImageError('');
+                          }}
+                          className="text-xs text-red-500 hover:text-red-600 font-semibold cursor-pointer transition-colors"
+                        >
+                          <i className="fa-solid fa-trash-can mr-1" />
+                          ลบรูป
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  {showDormUrlInput && (
+                    <div className="mt-2.5">
+                      <input
+                        type="text"
+                        className="form-input"
+                        style={{ fontSize: '13px', minHeight: '38px' }}
+                        value={dormForm.Dormitory_image_url.startsWith('data:image/') ? '' : dormForm.Dormitory_image_url}
+                        onChange={(e) => {
+                          setDormImageError('');
+                          setDormForm({ ...dormForm, Dormitory_image_url: e.target.value });
+                        }}
+                        placeholder="วางลิงก์รูปภาพ (เช่น https://example.com/dorm.jpg)"
+                      />
+                    </div>
+                  )}
+
+                  {dormImageError && (
+                    <p style={{ margin: '8px 0 0 0', fontSize: '12px', fontWeight: 600, color: '#b91c1c' }}>
+                      {dormImageError}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1011,52 +948,19 @@ export default function WasherInfoPage() {
                   <i className="fa-solid fa-location-dot text-blue-600"></i>
                   ตำแหน่งพิกัดและแผนที่
                 </h3>
-                <div className="form-row-2" style={{ marginBottom: '10px' }}>
-                  <div>
-                    <label className="form-label">ละติจูด (Latitude)</label>
-                    <input
-                      type="number"
-                      step="any"
-                      placeholder="เช่น 13.736717"
-                      className="form-input"
-                      value={dormForm.Dormitory_lat ?? ""}
-                      onChange={(e) => setDormForm({ ...dormForm, Dormitory_lat: e.target.value ? Number(e.target.value) : null })}
-                    />
-                  </div>
-                  <div>
-                    <label className="form-label">ลองจิจูด (Longitude)</label>
-                    <input
-                      type="number"
-                      step="any"
-                      placeholder="เช่น 100.523186"
-                      className="form-input"
-                      value={dormForm.Dormitory_lng ?? ""}
-                      onChange={(e) => setDormForm({ ...dormForm, Dormitory_lng: e.target.value ? Number(e.target.value) : null })}
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleGetCurrentLocation}
-                  className="locate-btn"
-                >
-                  <i className="fa-solid fa-location-crosshairs"></i>
-                  ใช้ตำแหน่งปัจจุบันของฉัน
-                </button>
-                <p className="form-hint">คลิกบนแผนที่หรือลากหมุดเพื่อปรับตำแหน่งหอพักให้แม่นยำ</p>
-
-                <div
-                  id="washer-dorm-edit-map"
-                  style={{
-                    height: '220px',
-                    width: '100%',
-                    borderRadius: '10px',
-                    border: '1px solid #cbd5e1',
-                    marginTop: '8px',
-                    zIndex: 1
-                  }}
-                ></div>
+                <DormitoryMapPicker
+                  key={editingDorm.id}
+                  mapId="washer-dorm-edit-map"
+                  lat={dormForm.Dormitory_lat}
+                  lng={dormForm.Dormitory_lng}
+                  onChange={(nextLat, nextLng) =>
+                    setDormForm(prev => ({
+                      ...prev,
+                      Dormitory_lat: nextLat,
+                      Dormitory_lng: nextLng
+                    }))
+                  }
+                />
               </div>
             </div>
 

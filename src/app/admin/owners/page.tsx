@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import '@/components/styles/report.css';
-import { collection, onSnapshot, doc, setDoc, query, updateDoc, deleteDoc, getDocs, where } from 'firebase/firestore'; 
+import { collection, onSnapshot, doc, setDoc, query, updateDoc, deleteDoc, getDocs, where, serverTimestamp } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
 import { adminCreateAccount } from '@/services/auth';
 import { OwnerData } from '@/types/database';
@@ -60,20 +60,23 @@ export default function ManageOwnersPage() {
         // Update
         const ownerRef = doc(db, "OWNER", editingOwner.id);
         await updateDoc(ownerRef, {
-          Owner_name: formData.name,
-          Owner_tel: formData.phone,
-          Owner_address: formData.address
+          Owner_name: formData.name.trim(),
+          Owner_tel: formData.phone.trim(),
+          Owner_address: formData.address.trim(),
+          updated_at: serverTimestamp()
         });
         alert('อัปเดตข้อมูลเจ้าของหอพักสำเร็จ');
       } else {
         // Create
-        const user = await adminCreateAccount(formData.email, formData.password, formData.name);
+        const user = await adminCreateAccount(formData.email.trim(), formData.password, formData.name.trim());
         await setDoc(doc(db, "OWNER", user.uid), {
-          Owner_name: formData.name,
-          Owner_email: formData.email,
-          Owner_tel: formData.phone,
-          Owner_address: formData.address,
-          Owner_ID: user.uid
+          Owner_name: formData.name.trim(),
+          Owner_email: formData.email.trim(),
+          Owner_tel: formData.phone.trim(),
+          Owner_address: formData.address.trim(),
+          Owner_ID: user.uid,
+          created_at: serverTimestamp(),
+          updated_at: serverTimestamp()
         });
         alert('สร้างบัญชีเจ้าของหอพักสำเร็จ');
       }
@@ -103,6 +106,8 @@ export default function ManageOwnersPage() {
       }
     } catch (checkErr) {
       console.error("Error checking owner dorms:", checkErr);
+      alert('ไม่สามารถตรวจสอบหอพักในความดูแลได้ กรุณาลองใหม่อีกครั้ง (ยกเลิกการลบเพื่อความปลอดภัย)');
+      return;
     }
 
     if (window.confirm(`คุณต้องการลบเจ้าของหอพัก ${owner.Owner_name} ใช่หรือไม่?`)) {
