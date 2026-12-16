@@ -82,8 +82,7 @@ export default function DashboardPage() {
   }, [washers, selectedWasher]);
 
   const toggleStatus = async (washer: WasherData) => {
-    const isReportedBroken = brokenWasherIds.has(washer.id);
-    const currentParsed = isReportedBroken ? 'maintenance' : parseWasherStatus(washer.Washer_status);
+    const currentParsed = parseWasherStatus(washer.Washer_status);
     if (currentParsed === 'busy') {
       alert("ไม่สามารถเปลี่ยนสถานะได้ขณะเครื่องกำลังทำงาน");
       return;
@@ -132,9 +131,19 @@ export default function DashboardPage() {
   const visibleWasherStatus = useMemo(() => ({
     total: visibleWashers.length,
     available: visibleWashers.filter(
-      washer => parseWasherStatus(washer.Washer_status) === 'ready' && !brokenWasherIds.has(washer.id)
+      washer => parseWasherStatus(washer.Washer_status) === 'ready'
     ).length,
-  }), [brokenWasherIds, visibleWashers]);
+  }), [visibleWashers]);
+
+  const pendingReportCountByWasher = useMemo(() => {
+    const map = new Map<string, number>();
+    allReports.forEach(r => {
+      if (parseReportStatus(r.Report_status) === 'pending' && r.Washer_ID) {
+        map.set(r.Washer_ID, (map.get(r.Washer_ID) || 0) + 1);
+      }
+    });
+    return map;
+  }, [allReports]);
 
   const washerDormMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -685,8 +694,8 @@ export default function DashboardPage() {
           </div>
           <div className="washers-grid">
             {visibleWashers.map((washer, index) => {
-              const isReportedBroken = brokenWasherIds.has(washer.id);
-              const statusKey = isReportedBroken ? 'maintenance' : parseWasherStatus(washer.Washer_status);
+              const pendingCount = pendingReportCountByWasher.get(washer.id) || 0;
+              const statusKey = parseWasherStatus(washer.Washer_status);
 
               return (
                 <div 
@@ -696,10 +705,10 @@ export default function DashboardPage() {
                   style={{ cursor: 'pointer' }}
                 >
                   <div className={`status-bar status-bar-${statusKey}`}></div>
-                  {isReportedBroken && (
-                    <span className="washer-report-badge" title="มี report ที่รอแก้ไข">
+                  {pendingCount > 0 && (
+                    <span className="washer-report-badge" title={`มีรายงานปัญหาที่รอแก้ไข ${pendingCount} รายการ`}>
                       <i className="fa-solid fa-triangle-exclamation"></i>
-                      1
+                      {pendingCount}
                     </span>
                   )}
                   <div className="washer-icon-wrapper">
@@ -791,10 +800,10 @@ export default function DashboardPage() {
       {/* Washer Detail Modal */}
       {selectedWasher && (() => {
         const currentWasher = washers.find(w => w.id === selectedWasher.id) || selectedWasher;
-        const isReportedBroken = brokenWasherIds.has(currentWasher.id);
-        const modalStatusKey = isReportedBroken ? 'maintenance' : parseWasherStatus(currentWasher.Washer_status);
+        const modalStatusKey = parseWasherStatus(currentWasher.Washer_status);
         const isMaintenance = modalStatusKey === 'maintenance';
         const isBusy = modalStatusKey === 'busy';
+        const isOffline = modalStatusKey === 'offline';
 
         const washerUsages = usageHistory.filter(u => u.Washer_ID === currentWasher.id);
         const washerUsageCount = washerUsages.length;
@@ -837,7 +846,7 @@ export default function DashboardPage() {
                   <div className="washer-modal-spec-item">
                     <span className="washer-modal-spec-label">สถานะ</span>
                     <span className={`status-pill ${modalStatusKey}`}>
-                      {formatWasherStatusLabel(isReportedBroken ? '2' : currentWasher.Washer_status)}
+                      {formatWasherStatusLabel(currentWasher.Washer_status)}
                     </span>
                   </div>
                 </div>
@@ -865,8 +874,14 @@ export default function DashboardPage() {
                 <button 
                   className={`washer-modal-btn ${isMaintenance ? 'washer-modal-btn-open' : 'washer-modal-btn-maint'}`}
                   onClick={() => toggleStatus(currentWasher)}
-                  disabled={isBusy}
-                  title={isBusy ? "ไม่สามารถปิดปรับปรุงได้ขณะเครื่องกำลังทำงาน" : ""}
+                  disabled={isBusy || isOffline}
+                  title={
+                    isBusy
+                      ? "ไม่สามารถปิดปรับปรุงได้ขณะเครื่องกำลังทำงาน"
+                      : isOffline
+                        ? "ไม่สามารถเปลี่ยนสถานะได้ขณะเครื่องขาดการเชื่อมต่อ (ออฟไลน์)"
+                        : ""
+                  }
                 >
                   <i className={`fa-solid ${isMaintenance ? 'fa-play' : 'fa-wrench'}`}></i>
                   <span>{isMaintenance ? 'เปิดใช้งาน' : 'ปิดปรับปรุง'}</span>

@@ -129,6 +129,7 @@ export interface ReportData {
   updated_at?: Timestamp;
   Report_image?: string | null;
   User_ID: string;
+  User_name?: string;
   Washer_ID: string;
   Dormitory_ID: string;
 }

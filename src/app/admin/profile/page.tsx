@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/services/AuthContext";
-import { doc, updateDoc, onSnapshot, collection, getCountFromServer } from "firebase/firestore";
+import { doc, updateDoc, onSnapshot, collection, getCountFromServer, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { updateProfile } from "firebase/auth";
 import { reauthenticateAndChangePassword } from "@/services/auth";
@@ -305,7 +305,8 @@ export default function AdminProfilePage() {
         Admin_name: finalName,
         Admin_tel: profileForm.tel.trim(),
         Admin_address: profileForm.address.trim(),
-        ...(newPhotoURL ? { Admin_image_url: newPhotoURL, photoURL: newPhotoURL } : {}),
+        ...(newPhotoURL ? { Admin_image_url: newPhotoURL } : {}),
+        updated_at: serverTimestamp(),
       };
 
       await updateDoc(docRef, updateData);

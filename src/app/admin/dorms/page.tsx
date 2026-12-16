@@ -2,16 +2,18 @@
 
 import React, { useState, useEffect } from 'react';
 import '@/components/styles/report.css';
-import { collection, onSnapshot, doc, getDocs, updateDoc, query, where, writeBatch, setDoc, serverTimestamp } from 'firebase/firestore'; 
+import { collection, onSnapshot, doc, getDocs, query, where, writeBatch, serverTimestamp } from 'firebase/firestore'; 
 import { db } from '@/lib/firebase';
-import { DormitoryData, OwnerData } from '@/types/database';
+import { DormitoryData, OwnerData, OwnerShipData } from '@/types/database';
 
 export default function ManageDormsPage() {
   const [dorms, setDorms] = useState<DormitoryData[]>([]);
   const [owners, setOwners] = useState<OwnerData[]>([]);
+  const [ownerships, setOwnerships] = useState<OwnerShipData[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingDorm, setEditingDorm] = useState<DormitoryData | null>(null);
+  const [originalOwnerId, setOriginalOwnerId] = useState<string>('');
   
   // Form State
   const [formData, setFormData] = useState({
@@ -29,6 +31,12 @@ export default function ManageDormsPage() {
       setLoading(false);
     });
 
+    // Listen to OWNER_SHIP เพื่อแสดงเจ้าของหอพักจริงตามโครงสร้างฐานข้อมูลใหม่
+    const unsubscribeOwnerships = onSnapshot(collection(db, 'OWNER_SHIP'), (snapshot) => {
+      const list = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as OwnerShipData));
+      setOwnerships(list);
+    });
+
     // Fetch Owners for dropdown
     const fetchOwners = async () => {
       const snap = await getDocs(collection(db, 'OWNER'));
@@ -38,15 +46,28 @@ export default function ManageDormsPage() {
 
     fetchOwners();
 
-    return () => unsubscribeDorms();
+    return () => {
+      unsubscribeDorms();
+      unsubscribeOwnerships();
+    };
   }, []);
 
+  const getDormOwnerIds = (dorm: DormitoryData): string[] => {
+    const ids = ownerships
+      .filter(os => os.Dormitory_ID === dorm.id && os.Owner_ID)
+      .map(os => os.Owner_ID);
+    if (ids.length > 0) return Array.from(new Set(ids));
+    return dorm.Owner_ID ? [dorm.Owner_ID] : [];
+  };
+
   const openEditModal = (dorm: DormitoryData) => {
+    const primaryOwnerId = getDormOwnerIds(dorm)[0] || '';
     setEditingDorm(dorm);
+    setOriginalOwnerId(primaryOwnerId);
     setFormData({
       Dormitory_name: dorm.Dormitory_name || '',
       Dormitory_address: dorm.Dormitory_address || '',
-      Owner_ID: dorm.Owner_ID || ''
+      Owner_ID: primaryOwnerId
     });
     setIsModalOpen(true);
   };
@@ -70,22 +91,33 @@ export default function ManageDormsPage() {
           updated_at: serverTimestamp()
         });
 
-        // ลบ OWNER_SHIP เดิมของหอนี้ แล้วสร้างด้วย doc ID = Owner_ID_Dormitory_ID ตามมาตรฐาน
-        const ownershipQ = query(collection(db, "OWNER_SHIP"), where("Dormitory_ID", "==", editingDorm.id));
-        const ownershipSnap = await getDocs(ownershipQ);
-        ownershipSnap.forEach(d => batch.delete(d.ref));
+        // อัปเดตเฉพาะเอกสาร OWNER_SHIP ของเจ้าของที่เปลี่ยน (ห้ามลบ OWNER_SHIP ทั้งหมดของหอเพื่อกันเจ้าของร่วมหาย)
+        if (originalOwnerId && originalOwnerId !== formData.Owner_ID) {
+          const oldOwnershipDocs = ownerships.filter(
+            os => os.Dormitory_ID === editingDorm.id && os.Owner_ID === originalOwnerId
+          );
+          oldOwnershipDocs.forEach(os => batch.delete(doc(db, "OWNER_SHIP", os.id)));
+        }
 
         const ownershipId = `${formData.Owner_ID}_${editingDorm.id}`;
-        const newOwnershipRef = doc(db, "OWNER_SHIP", ownershipId);
-        batch.set(newOwnershipRef, {
-          Ownership_ID: ownershipId,
-          Owner_ID: formData.Owner_ID,
-          Dormitory_ID: editingDorm.id,
-          share_percentage: 100,
-          role: 'owner',
-          created_at: serverTimestamp(),
-          updated_at: serverTimestamp()
-        });
+        const existingTarget = ownerships.find(
+          os => os.Dormitory_ID === editingDorm.id && os.Owner_ID === formData.Owner_ID
+        );
+        if (!existingTarget || existingTarget.id !== ownershipId) {
+          if (existingTarget && existingTarget.id !== ownershipId) {
+            batch.delete(doc(db, "OWNER_SHIP", existingTarget.id));
+          }
+          const newOwnershipRef = doc(db, "OWNER_SHIP", ownershipId);
+          batch.set(newOwnershipRef, {
+            Ownership_ID: ownershipId,
+            Owner_ID: formData.Owner_ID,
+            Dormitory_ID: editingDorm.id,
+            share_percentage: 100,
+            role: 'owner',
+            created_at: serverTimestamp(),
+            updated_at: serverTimestamp()
+          });
+        }
 
         await batch.commit();
         alert('อัปเดตข้อมูลหอพักสำเร็จ');
@@ -119,6 +151,7 @@ export default function ManageDormsPage() {
       }
       setIsModalOpen(false);
       setEditingDorm(null);
+      setOriginalOwnerId('');
       setFormData({ Dormitory_name: '', Dormitory_address: '', Owner_ID: '' });
     } catch (error) {
       console.error("Error saving dorm:", error);
@@ -138,6 +171,8 @@ export default function ManageDormsPage() {
       }
     } catch (checkErr) {
       console.error("Error checking dorm washers:", checkErr);
+      alert('ไม่สามารถตรวจสอบเครื่องซักผ้าในหอพักได้ กรุณาลองใหม่อีกครั้ง (ยกเลิกการลบเพื่อความปลอดภัย)');
+      return;
     }
 
     if (window.confirm(`คุณต้องการลบหอพัก ${dorm.Dormitory_name} ใช่หรือไม่?`)) {
@@ -158,9 +193,13 @@ export default function ManageDormsPage() {
     }
   };
 
-  const getOwnerName = (ownerId: string) => {
-    const owner = owners.find(o => o.id === ownerId);
-    return owner ? owner.Owner_name : 'ไม่พบข้อมูลเจ้าของ';
+  const getDormOwnerDisplay = (dorm: DormitoryData) => {
+    const ownerIds = getDormOwnerIds(dorm);
+    if (ownerIds.length === 0) return 'ไม่พบข้อมูลเจ้าของ';
+    const names = ownerIds
+      .map(id => owners.find(o => o.id === id)?.Owner_name)
+      .filter(Boolean);
+    return names.length > 0 ? names.join(', ') : 'ไม่พบข้อมูลเจ้าของ';
   };
 
   return (
@@ -168,7 +207,12 @@ export default function ManageDormsPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
         <h1 className="report-title" style={{ margin: 0 }}>จัดการหอพัก (Dormitories)</h1>
         <button 
-          onClick={() => { setEditingDorm(null); setIsModalOpen(true); }}
+          onClick={() => {
+            setEditingDorm(null);
+            setOriginalOwnerId('');
+            setFormData({ Dormitory_name: '', Dormitory_address: '', Owner_ID: '' });
+            setIsModalOpen(true);
+          }}
           style={{ 
             backgroundColor: '#3b82f6', color: 'white', border: 'none', 
             padding: '10px 20px', borderRadius: '12px', fontWeight: '700', cursor: 'pointer',
@@ -203,7 +247,7 @@ export default function ManageDormsPage() {
                   <td className="report-td">{dorm.Dormitory_address || '-'}</td>
                   <td className="report-td">
                     <span style={{ backgroundColor: '#f1f5f9', padding: '4px 8px', borderRadius: '6px', fontSize: '13px' }}>
-                      {getOwnerName(dorm.Owner_ID || '')}
+                      {getDormOwnerDisplay(dorm)}
                     </span>
                   </td>
                   <td className="report-td" style={{ textAlign: 'center', display: 'flex', justifyContent: 'center', gap: '8px' }}>

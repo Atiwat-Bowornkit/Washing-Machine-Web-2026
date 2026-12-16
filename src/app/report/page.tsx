@@ -51,10 +51,14 @@ export default function ReportPage() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // ดึงข้อมูลผู้แจ้งแบบ batch (ครั้งละ 30 คน) เฉพาะ User_ID ที่ยังไม่มีในแคช
+  // ดึงข้อมูลผู้แจ้งแบบ batch (ครั้งละ 30 คน) เฉพาะรายงานที่ยังไม่มี User_name และยังไม่อยู่ในแคช
   useEffect(() => {
     const missingIds = Array.from(
-      new Set(rawReports.map(r => r.User_ID).filter(id => id && !fetchedUserIdsRef.current.has(id)))
+      new Set(
+        rawReports
+          .filter(r => r.User_ID && !r.User_name && !fetchedUserIdsRef.current.has(r.User_ID))
+          .map(r => r.User_ID)
+      )
     );
 
     if (missingIds.length === 0) return;
@@ -104,7 +108,7 @@ export default function ReportPage() {
       const washerData = washerMap.get(data.Washer_ID);
       const ts = data.created_at || data.Report_timestamp;
 
-      const userName = userData?.User_name || 'ไม่ระบุชื่อ';
+      const userName = data.User_name || userData?.User_name || 'ไม่ระบุชื่อ';
       const userPhone = userData?.User_phone || 'ไม่ระบุเบอร์โทร';
       const washerName = washerData
         ? washerData.Washer_name || 'เครื่องที่ ' + data.Washer_ID.substring(0, 4)
